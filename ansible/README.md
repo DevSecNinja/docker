@@ -56,7 +56,7 @@ Primary Docker host with the following features:
 
 ## Getting Started
 
-See [INSTALL.md](INSTALL.md) for detailed installation instructions.
+See [INSTALL.md](../INSTALL.md) for detailed installation instructions.
 
 ## Maintenance Automation
 
