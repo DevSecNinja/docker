@@ -170,4 +170,4 @@ If you previously installed tools directly:
 
 - mise documentation: https://mise.jdx.dev/
 - Task documentation: https://taskfile.dev/
-- Project README: [../README.md](../README.md)
+- Project README: [README.md](../../README.md)

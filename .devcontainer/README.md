@@ -170,7 +170,7 @@ Subsequent rebuilds are faster due to Docker layer caching.
 
 ### Adding Python Packages
 
-Edit [post-create.sh](.devcontainer/post-create.sh):
+Edit [post-create.sh](post-create.sh):
 
 ```bash
 pip install --no-cache-dir your-package
@@ -178,7 +178,7 @@ pip install --no-cache-dir your-package
 
 ### Adding VS Code Extensions
 
-Edit [devcontainer.json](.devcontainer/devcontainer.json):
+Edit [devcontainer.json](devcontainer.json):
 
 ```json
 "extensions": [
