@@ -10,7 +10,7 @@ python = "3.15.2"
 "aqua:go-task/task" = "3.54.0"
 
 # Ansible and related tools
-"pipx:ansible" = "14.6.0"
+"pipx:ansible" = "15.0.0"
 "pipx:ansible-lint" = "26.11.1"
 "pipx:yamllint" = "1.38.0"
 # Lint tools run by .github/workflows/lint.yml (Renovate keeps them current).
