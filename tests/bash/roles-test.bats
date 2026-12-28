@@ -374,10 +374,15 @@ else:
 }
 
 @test "inventory: svlazorca is an isolated agent server" {
-    run grep -A3 "agent_servers:" "${ANSIBLE_DIR}/inventory/hosts.yml"
+    if ! command -v ansible-inventory >/dev/null 2>&1; then
+        pip install ansible >/dev/null 2>&1
+    fi
+    # svlazorca is a direct member of agent_servers and of no other server type group
+    cd "$REPO_ROOT"
+    run bash -c "ansible-inventory -i '${ANSIBLE_DIR}/inventory/hosts.yml' --list 2>/dev/null \
+        | python3 -c 'import json, sys; d = json.load(sys.stdin); print(\" \".join(sorted(g for g in (\"agent_servers\", \"application_servers\", \"development_servers\", \"infrastructure_servers\") if \"svlazorca\" in d.get(g, {}).get(\"hosts\", []))))'"
     [ "$status" -eq 0 ]
-    run grep -c "svlazorca:" "${ANSIBLE_DIR}/inventory/hosts.yml"
-    [ "$output" = "1" ]
+    [ "$output" = "agent_servers" ]
 
     local host_vars="${ANSIBLE_DIR}/inventory/host_vars/svlazorca.yml"
     # No other repositories, no rootful Docker
