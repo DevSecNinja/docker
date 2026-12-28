@@ -279,6 +279,35 @@ for the dedicated `orca` account, with rootless Docker. The server listens on
 4. Start agents in **Manual** permission mode, so they ask before they run
    commands or change files.
 
+5. Optional: pair the Orca iOS (or Android) app without the desktop app,
+   through Orca Relay. The server keeps an outbound connection to Orca's
+   Relay service, stays bound to `127.0.0.1`, and the NSG and UFW stay as they
+   are. Relay needs the server signed in to your Orca account:
+
+   ```bash
+   ssh orca@<public-ip>
+   orca-ide auth login              # open the printed link in any browser (the phone works), sign in, check the code, approve
+   orca-ide auth status
+   orca-ide pair --mobile --relay   # prints a QR code and an orca://pair link
+   ```
+
+   In the app, tap **Pair** and scan the QR code, or paste the
+   `orca://pair?code=...` link if the QR code does not scan. Move the link to
+   the phone through 1Password, never through chat or email. Then run
+   `orca-ide pair devices`: only your phone should be listed. Replace a link
+   that may have leaked before it was used with
+   `orca-ide pair --mobile --relay --rotate`.
+
+   - The server must stay signed in for the phone to connect.
+   - Orca seals the sign-in with a key stored next to it, so anything that runs
+     as `orca`, including the agents, can read your Orca account session.
+   - A paired phone can read files, type into terminals and control agents on
+     svlazorca. Keep it locked.
+   - Revoke a phone with `orca-ide pair devices` and
+     `orca-ide pair revoke <id>` as `orca`. Revoking disconnects the phone at
+     once; Relay cleanup needs the VM online. `orca-ide auth logout` turns
+     Relay off completely.
+
 Check the server as `orca`:
 
 ```bash

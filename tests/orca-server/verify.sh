@@ -51,6 +51,10 @@ if echo "${unit}" | grep -q -- "--supervise"; then
 fi
 [ "$(stat -c %U /opt/orca-server/bin/orca-ide)" = "root" ] || fail "the server files are not root-owned"
 
+echo "--- extra environment reaches the service unchanged"
+user_systemctl show orca-server.service --property=Environment | grep -qF 'ORCA_TEST_VALUE=two words 100%' ||
+    fail "orca_server_extra_env was not passed through unchanged"
+
 echo "--- rootless Docker works for the account"
 as_user 'docker info --format "{{.SecurityOptions}}"' | grep -q "name=rootless" || fail "Docker is not rootless"
 as_user 'docker run --rm docker.io/library/hello-world' | grep -q "Hello from Docker" || fail "docker run failed"

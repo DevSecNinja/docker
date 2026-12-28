@@ -34,11 +34,14 @@
   tags:
     - orca_server
 
-# Static imports so the tags below reach every imported task.
+# Static imports so the tags below reach every imported task. The account
+# tasks also set the facts the other parts use, so they carry every tag.
 - name: Set up the dedicated Orca account
   ansible.builtin.import_tasks: user.yml
   tags:
     - orca_server
+    - orca_server_docker
+    - orca_server_tools
 
 - name: Set up rootless Docker for the Orca account
   ansible.builtin.import_tasks: docker_rootless.yml

@@ -76,6 +76,41 @@ The Orca desktop app can also connect to `orca@<host>` as an SSH host. It then
 installs its own managed server in the account's home directory, which updates
 itself outside Renovate. Prefer the tunnel to this role's pinned server.
 
+## Pairing the iOS or Android app (Relay)
+
+The phone app can pair with the server without the desktop app, through Orca
+Relay. The server keeps an outbound connection to Orca's Relay service; it
+stays bound to `127.0.0.1` and no inbound port is opened. Relay needs the
+server signed in to your Orca account.
+
+Over SSH as the account that runs the server:
+
+```bash
+ssh orca@<host>
+orca-ide auth login              # open the printed link in any browser, sign in, check the code, approve
+orca-ide auth status
+orca-ide pair --mobile --relay   # prints a QR code and an orca://pair link
+```
+
+In the app, tap **Pair** and scan the QR code. If it does not scan, paste the
+`orca://pair?code=...` link instead; move it to the phone privately (for
+example through a password manager), never through chat or email. Then check
+that only your phone is listed with `orca-ide pair devices`. Replace a link
+that may have leaked before it was used with
+`orca-ide pair --mobile --relay --rotate`.
+
+Security notes:
+
+- The server must stay signed in for the phone to connect.
+- Orca seals the account sign-in with a key stored next to it, so anything
+  that runs as the server's account, including its agents, can read it.
+- A paired phone can read workspace files, type into terminals and control
+  agents on the server. Keep the phone locked.
+
+Revoke a phone from the server: `orca-ide pair devices`, then
+`orca-ide pair revoke <id>`. It disconnects the phone at once; Relay cleanup
+needs the server online. `orca-ide auth logout` turns Relay off completely.
+
 ## Updating Orca
 
 Renovate opens a PR for a new `stablyai/orca` release after 14 days (never
