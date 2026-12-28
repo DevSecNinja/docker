@@ -91,16 +91,32 @@
   ansible.builtin.set_fact:
     orca_server_keys_owner: "{{ orca_server_github_keys_username }}"
 
+- name: Fetch the owner's public SSH keys from GitHub
+  ansible.builtin.uri:
+    url: "https://github.com/{{ orca_server_keys_owner }}.keys"
+    return_content: true
+  register: orca_server_github_keys
+  check_mode: false
+  when: orca_server_keys_owner | length > 0
+
+- name: Check that the GitHub account has public SSH keys
+  ansible.builtin.assert:
+    that:
+      - orca_server_github_keys.content | default('') | trim | length > 0
+    fail_msg: "GitHub user '{{ orca_server_keys_owner }}' has no public SSH keys."
+    quiet: true
+  when: orca_server_keys_owner | length > 0
+
+# Everything in the account's home is written as the account itself: it
+# controls those paths, so root must not follow its symlinks.
 - name: Install the owner's GitHub SSH keys for the Orca account
-  ansible.builtin.include_role:
-    name: github_ssh_keys
-    apply:
-      tags:
-        - orca_server
-  vars:
-    github_ssh_keys_username: "{{ orca_server_keys_owner }}"
-    github_ssh_keys_target_user: "{{ orca_server_user }}"
-    github_ssh_keys_exclusive: "{{ orca_server_github_keys_exclusive }}"
+  ansible.posix.authorized_key:
+    user: "{{ orca_server_user }}"
+    key: "{{ orca_server_github_keys.content }}"
+    exclusive: "{{ orca_server_github_keys_exclusive }}"
+    comment: "github:{{ orca_server_keys_owner }}"
+  become: true
+  become_user: "{{ orca_server_user }}"
   when:
     - orca_server_account_exists | bool
     - orca_server_keys_owner | length > 0
@@ -113,9 +129,10 @@
     marker: "# {mark} ANSIBLE MANAGED BLOCK: orca_server"
     insertbefore: BOF
     create: true
-    owner: "{{ orca_server_user }}"
-    group: "{{ orca_server_user }}"
     mode: "0644"
     block: |
       export PATH="$HOME/.local/share/mise/shims:$HOME/.local/bin:{{ orca_server_install_dir }}/bin:$PATH"
       export DOCKER_HOST="unix://{{ orca_server_runtime_dir }}/docker.sock"
+  become: true
+  become_user: "{{ orca_server_user }}"
+  when: orca_server_account_exists | bool

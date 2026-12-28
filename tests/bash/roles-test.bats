@@ -292,7 +292,9 @@ setup() {
     for file in "${ANSIBLE_DIR}"/roles/orca_server/{tasks,handlers,defaults,meta}/*.yml; do
         run yamllint -c "${REPO_ROOT}/.yamllint" "$file"
         [ "$status" -eq 0 ]
-        run grep -E "^\s*-?\s*(apt|command|copy|file|template|user|systemd|systemd_service|get_url|unarchive|slurp|lineinfile|blockinfile|wait_for|assert|debug|set_fact|include_role|import_tasks|deb822_repository|modprobe):" "$file"
+        # A bare module name is a key with no value on its line (its arguments
+        # follow), unlike module parameters such as "user: orca".
+        run grep -E "^\s*-?\s*(apt|command|copy|file|template|user|systemd|systemd_service|get_url|unarchive|slurp|lineinfile|blockinfile|wait_for|assert|debug|set_fact|include_role|import_tasks|deb822_repository|modprobe|tempfile|uri|authorized_key):\s*$" "$file"
         [ "$status" -eq 1 ]
     done
 }

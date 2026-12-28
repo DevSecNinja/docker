@@ -7,10 +7,24 @@
   failed_when: false
 
 # VERSION lists the bundled components; its first line is "orca <version>".
+- name: Compare the installed and pinned Orca server versions
+  ansible.builtin.set_fact:
+    orca_server_update_needed: >-
+      {{ (orca_server_installed_version.content | default('') | b64decode).splitlines()[:1]
+      != ['orca ' ~ (orca_server_release.version | regex_replace('^v', ''))] }}
+
+- name: Report the pending Orca server update
+  ansible.builtin.debug:
+    msg: "Would install Orca server {{ orca_server_release.version }}"
+  changed_when: true
+  when:
+    - ansible_check_mode
+    - orca_server_update_needed | bool
+
 - name: Install the pinned Orca server release
-  when: >-
-    (orca_server_installed_version.content | default('') | b64decode).splitlines()[:1]
-    != ['orca ' ~ (orca_server_release.version | regex_replace('^v', ''))]
+  when:
+    - not ansible_check_mode
+    - orca_server_update_needed | bool
   block:
     # A fresh root-only directory: get_url must not reuse a file that another
     # account placed at a predictable path.
@@ -48,7 +62,6 @@
         extra_opts:
           - --strip-components=1
           - --no-same-owner
-      when: not ansible_check_mode
       notify: Restart Orca server
 
   always:

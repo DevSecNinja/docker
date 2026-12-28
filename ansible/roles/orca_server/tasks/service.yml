@@ -1,24 +1,27 @@
 ---
 # Orca server as a systemd user service of the Orca account
+# Written as the account itself: it controls these paths.
 - name: Create the Orca account's systemd user unit directory
   ansible.builtin.file:
     path: "{{ orca_server_home }}/{{ item }}"
     state: directory
-    owner: "{{ orca_server_user }}"
-    group: "{{ orca_server_user }}"
     mode: "0755"
   loop:
     - .config
     - .config/systemd
     - .config/systemd/user
+  become: true
+  become_user: "{{ orca_server_user }}"
+  when: orca_server_account_exists | bool
 
 - name: Install the Orca server user unit
   ansible.builtin.template:
     src: orca-server.service.j2
     dest: "{{ orca_server_home }}/.config/systemd/user/{{ orca_server_service_name }}.service"
-    owner: "{{ orca_server_user }}"
-    group: "{{ orca_server_user }}"
     mode: "0644"
+  become: true
+  become_user: "{{ orca_server_user }}"
+  when: orca_server_account_exists | bool
   notify: Restart Orca server
 
 - name: Enable and start the Orca server
