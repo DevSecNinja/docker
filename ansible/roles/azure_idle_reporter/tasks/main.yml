@@ -41,6 +41,14 @@
     state: started
   when: "'chrony' not in ansible_facts.packages"
 
+- name: Create the idle reporter script directory
+  ansible.builtin.file:
+    path: "{{ azure_idle_reporter_script | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
 - name: Install the idle reporter script
   ansible.builtin.copy:
     src: azure-idle-reporter.sh
@@ -89,7 +97,6 @@
   ansible.builtin.stat:
     path: /etc/ufw/before.rules
   register: azure_idle_reporter_ufw_rules
-  when: azure_idle_reporter_imds_root_only | bool
 
 - name: Read UFW's before rules
   ansible.builtin.slurp:
@@ -106,7 +113,7 @@
     path: /etc/ufw/before.rules
     marker: "# {mark} ANSIBLE MANAGED BLOCK: azure_idle_reporter"
     state: absent
-  when: azure_idle_reporter_ufw_rules.stat.exists | default(false)
+  when: azure_idle_reporter_ufw_rules.stat.exists
   notify: Reload UFW for the IMDS rule
 
 - name: Allow only root to reach IMDS
@@ -131,7 +138,9 @@
     path: /etc/ufw/before.rules
     marker: "# {mark} ANSIBLE MANAGED BLOCK: azure_idle_reporter IMDS"
     state: absent
-  when: not (azure_idle_reporter_imds_root_only | bool)
+  when:
+    - not (azure_idle_reporter_imds_root_only | bool)
+    - azure_idle_reporter_ufw_rules.stat.exists
   notify: Reload UFW for the IMDS rule
 
 - name: Warn when IMDS cannot be limited to root
