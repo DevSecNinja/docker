@@ -91,13 +91,36 @@
   register: azure_idle_reporter_ufw_rules
   when: azure_idle_reporter_imds_root_only | bool
 
-- name: Allow only root to reach IMDS
+- name: Read UFW's before rules
+  ansible.builtin.slurp:
+    src: /etc/ufw/before.rules
+  register: azure_idle_reporter_before_rules
+  when:
+    - azure_idle_reporter_imds_root_only | bool
+    - azure_idle_reporter_ufw_rules.stat.exists
+
+# Before UFW's RELATED,ESTABLISHED accept, so the rule also cuts IMDS
+# connections another account opened before it was loaded.
+- name: Remove the IMDS rule from its earlier place after the established accept
   ansible.builtin.blockinfile:
     path: /etc/ufw/before.rules
     marker: "# {mark} ANSIBLE MANAGED BLOCK: azure_idle_reporter"
-    insertbefore: "^COMMIT"
+    state: absent
+  when: azure_idle_reporter_ufw_rules.stat.exists | default(false)
+  notify: Reload UFW for the IMDS rule
+
+- name: Allow only root to reach IMDS
+  ansible.builtin.blockinfile:
+    path: /etc/ufw/before.rules
+    marker: "# {mark} ANSIBLE MANAGED BLOCK: azure_idle_reporter IMDS"
+    insertbefore: >-
+      {{ azure_idle_reporter_established_rule
+      if (azure_idle_reporter_before_rules.content | b64decode) is search(azure_idle_reporter_established_rule, multiline=True)
+      else '^COMMIT' }}
     block: |
       -A ufw-before-output -d 169.254.169.254/32 -m owner ! --uid-owner 0 -j REJECT
+  vars:
+    azure_idle_reporter_established_rule: '^-A ufw-before-output -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT'
   when:
     - azure_idle_reporter_imds_root_only | bool
     - azure_idle_reporter_ufw_rules.stat.exists
@@ -106,7 +129,7 @@
 - name: Remove the IMDS rule when it is disabled
   ansible.builtin.blockinfile:
     path: /etc/ufw/before.rules
-    marker: "# {mark} ANSIBLE MANAGED BLOCK: azure_idle_reporter"
+    marker: "# {mark} ANSIBLE MANAGED BLOCK: azure_idle_reporter IMDS"
     state: absent
   when: not (azure_idle_reporter_imds_root_only | bool)
   notify: Reload UFW for the IMDS rule
