@@ -16,20 +16,22 @@
   ansible.builtin.file:
     path: "{{ orca_server_home }}/{{ item }}"
     state: directory
-    owner: "{{ orca_server_user }}"
-    group: "{{ orca_server_user }}"
     mode: "0755"
   loop:
     - .config
     - .config/mise
+  become: true
+  become_user: "{{ orca_server_user }}"
+  when: orca_server_account_exists | bool
 
 - name: Pin the agent tools in the Orca account's mise configuration
   ansible.builtin.copy:
     src: mise.toml
     dest: "{{ orca_server_home }}/.config/mise/config.toml"
-    owner: "{{ orca_server_user }}"
-    group: "{{ orca_server_user }}"
     mode: "0644"
+  become: true
+  become_user: "{{ orca_server_user }}"
+  when: orca_server_account_exists | bool
 
 - name: Install the pinned agent tools
   ansible.builtin.command: "{{ orca_server_home }}/.local/bin/mise install --yes"
