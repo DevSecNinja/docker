@@ -158,6 +158,73 @@ For svldev (Development/Management Server), the following steps are largely auto
 
 **Note:** The ansible user is created by the `system_setup` role, and docker group membership is managed by the `geerlingguy.docker` role. If running under a different initial user (e.g., jean-paul), ansible-pull will create the ansible user and subsequent runs can use that user.
 
+### svlazorca Configuration
+
+svlazorca is an Azure VM dedicated to AI coding agents. It is kept apart from the
+other servers: it gets no `git_repos`, so none of the other repositories are
+cloned there. The baseline in `ansible/inventory/host_vars/svlazorca.yml` covers
+`system_setup`, `github_ssh_keys`, `ufw`, `ansible_pull_setup` and `maintenance`.
+
+**The VM in Azure:**
+
+- Debian 13 (trixie) arm64, size Standard_D2ps_v6 (Azure Cobalt 100, 2 vCPU,
+  8 GiB, SCSI disk controller), West Europe zone 1, Trusted launch with Secure
+  Boot and vTPM
+- 64 GiB StandardSSD_LRS OS disk
+- A public IP with an NSG that only allows SSH (22/tcp) inbound
+- Admin user `jean-paul` with an Ed25519 key, no cloud-init
+- System-assigned managed identity on, Azure auto-shutdown off
+
+**Automated by Ansible:**
+
+- ✅ Key-only SSH without root login (`sshd_hardening_enabled: true`)
+- ✅ UFW allows only SSH (22/tcp) inbound (`ufw_allowed_ports: []`)
+- ✅ GitHub SSH keys for `jean-paul`, next to the key Azure installed
+- ✅ Hourly ansible-pull timer and the maintenance timers
+
+**Manual Steps:**
+
+1. Limit the NSG's SSH rule to your home IP address. Run this where the Azure CLI
+   is signed in, with your resource group, NSG and rule names:
+
+   ```bash
+   az network nsg rule update \
+       --resource-group <resource-group> \
+       --nsg-name <nsg-name> \
+       --name <ssh-rule-name> \
+       --source-address-prefixes "<home-ip>/32"
+   ```
+
+2. Sign in as `jean-paul` and check the hostname:
+
+   ```bash
+   ssh jean-paul@<public-ip>
+   hostnamectl hostname
+   # Only if it does not print svlazorca:
+   sudo hostnamectl set-hostname svlazorca
+   ```
+
+3. Run ansible-pull:
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/DevSecNinja/docker/main/ansible/scripts/ansible-pull.sh | sudo bash
+   ```
+
+4. Check the result. Keep this SSH session open and test a new login in a second
+   terminal before you close it:
+
+   ```bash
+   sudo sshd -T | grep -E '^(passwordauthentication|kbdinteractiveauthentication|permitrootlogin) '
+   sudo ufw status verbose
+   systemctl list-timers ansible-pull.timer maintenance-daily.timer maintenance-weekly.timer
+   ```
+
+   `sshd -T` should print `no` for all three settings, and UFW should only allow
+   22/tcp.
+
+**Note:** Weekly maintenance reboots the VM on Saturday at 08:00
+(`maintenance_weekly_reboot_enabled`).
+
 ## Automated Runs with Cron
 
 To automatically check for configuration updates, set up a cron job:

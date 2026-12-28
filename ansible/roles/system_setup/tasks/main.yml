@@ -43,9 +43,8 @@
     validate: "/usr/sbin/sshd -t -f %s"
   when:
     - ensure_ssh_service | bool
-    - sshd_accept_env_enabled | bool
     - sshd_ensure_include_dropins | bool
-    - sshd_accept_env_vars | length > 0
+    - (sshd_accept_env_enabled | bool and sshd_accept_env_vars | length > 0) or (sshd_hardening_enabled | bool)
   notify: Reload SSH service
   tags:
     - system_setup
@@ -61,8 +60,7 @@
     mode: "0755"
   when:
     - ensure_ssh_service | bool
-    - sshd_accept_env_enabled | bool
-    - sshd_accept_env_vars | length > 0
+    - (sshd_accept_env_enabled | bool and sshd_accept_env_vars | length > 0) or (sshd_hardening_enabled | bool)
   tags:
     - system_setup
     - ssh
@@ -98,6 +96,34 @@
     - system_setup
     - ssh
     - copilot
+
+- name: Enforce key-only SSH without root login
+  ansible.builtin.template:
+    src: sshd-hardening.conf.j2
+    dest: "{{ sshd_config_dir }}/40-ansible-hardening.conf"
+    owner: root
+    group: root
+    mode: "0644"
+    validate: "/usr/sbin/sshd -t -f %s"
+  when:
+    - ensure_ssh_service | bool
+    - sshd_hardening_enabled | bool
+  notify: Reload SSH service
+  tags:
+    - system_setup
+    - ssh
+
+- name: Remove the SSH hardening drop-in when disabled
+  ansible.builtin.file:
+    path: "{{ sshd_config_dir }}/40-ansible-hardening.conf"
+    state: absent
+  when:
+    - ensure_ssh_service | bool
+    - not (sshd_hardening_enabled | bool)
+  notify: Reload SSH service
+  tags:
+    - system_setup
+    - ssh
 
 - name: Point /etc/resolv.conf to upstream resolver (non-stub)
   ansible.builtin.file:

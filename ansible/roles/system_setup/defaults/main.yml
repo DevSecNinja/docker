@@ -30,6 +30,12 @@ sshd_config_dir: "/etc/ssh/sshd_config.d"
 # 22.04+ ships this by default; kept idempotent for minimal images.
 sshd_ensure_include_dropins: true
 
+# SSH: key-only login and no root login, through a drop-in that sorts before
+# the distribution's and cloud images' own drop-ins (sshd keeps the first value
+# it reads). Opt-in per host: enable it only where every admin logs in with a
+# key, such as internet-facing VMs.
+sshd_hardening_enabled: false
+
 # DNS / systemd-resolved configuration
 # Set to true on hosts where another process (e.g. Adguard) needs port 53
 disable_systemd_resolved_stub: false

@@ -1,0 +1,7 @@
+# {{ ansible_managed }}
+# Key-only SSH without root login. sshd keeps the first value it reads for each
+# keyword, and this drop-in sorts before the distribution's and cloud images'
+# own drop-ins, so these values win.
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
