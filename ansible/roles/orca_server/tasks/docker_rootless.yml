@@ -9,7 +9,6 @@
     components: stable
     architectures: "{{ orca_server_docker_apt_arch_map[ansible_facts['architecture']] }}"
     signed_by: "{{ orca_server_docker_repo_url }}/gpg"
-    install_python_debian: true
   register: orca_server_docker_repo
 
 - name: Install Docker CE with the rootless extras

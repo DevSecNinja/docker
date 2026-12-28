@@ -243,19 +243,19 @@ for the dedicated `orca` account, with rootless Docker. The server listens on
      and write, Issues read and write, Actions read-only, Commit statuses
      read-only, Metadata read-only
    - **Account permissions:** Copilot Requests
+   - Optional: **Workflows** read and write, if agents should change files in
+     `.github/workflows`
 
-2. Sign in to GitHub as `orca`. `gh auth login --with-token` reads the token
-   from the terminal: paste it, press Enter, then Ctrl+D. It never lands in
-   the shell history, this repository or Ansible.
+   Store the token in 1Password.
+
+2. Sign in to GitHub as `orca` from your own computer. `op read` pipes the
+   token from 1Password through SSH into `gh auth login --with-token`, so it is
+   never typed and never lands in shell history, this repository or Ansible.
+   Replace the 1Password reference with your item's:
 
    ```bash
-   ssh orca@<public-ip>
-   gh auth login --with-token
-   gh auth setup-git
-   gh auth status
-   git config --global user.name "Orca agent (svlazorca)"
-   git config --global user.email "14926452+DevSecNinja@users.noreply.github.com"
-   exit
+   op read "op://<vault>/<item>/credential" | ssh orca@<public-ip> 'gh auth login --with-token && gh auth setup-git && gh auth status'
+   ssh orca@<public-ip> 'git config --global user.name "Orca agent (svlazorca)" && git config --global user.email "14926452+DevSecNinja@users.noreply.github.com"'
    ```
 
    GitHub Copilot CLI (`copilot`) uses the same `gh` sign-in.
