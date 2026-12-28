@@ -5,6 +5,9 @@
 #   IdleHeartbeat  UTC time of every successful run
 #   IdleSince      UTC time the VM became idle; removed while it is busy
 #
+# With --clear (run at shutdown) it only removes IdleSince, best effort, with
+# short timeouts: a guest reboot is invisible to the Azure control plane.
+#
 # The VM is busy when any check below finds activity. A check that cannot run
 # counts as busy. When the clock is not synchronised, or IMDS or ARM fails,
 # nothing is written: the heartbeat goes stale and the function leaves the VM
@@ -29,6 +32,7 @@ REQUIRE_TIME_SYNC=1
 HEARTBEAT_TAG="IdleHeartbeat"
 IDLE_SINCE_TAG="IdleSince"
 CURL_TIMEOUT=20
+CLEAR_TIMEOUT=5
 
 if [ -r "${config_file}" ]; then
     # shellcheck source=/dev/null
@@ -161,7 +165,30 @@ arm_tags() {
         "${ARM_URL}${resource_id}/providers/Microsoft.Resources/tags/default?api-version=2021-04-01" >/dev/null
 }
 
+# Shutdown: drop IdleSince so the VM does not come back with an old idle
+# start. Never fails, so it cannot hold up the shutdown.
+clear_idle_since() {
+    CURL_TIMEOUT=${CLEAR_TIMEOUT}
+    rm -f "${STATE_DIR}/idle-since"
+    if ! token=$(imds_get "/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fmanagement.azure.com%2F" | jq -er '.access_token') ||
+        ! resource_id=$(imds_get "/metadata/instance/compute/resourceId?api-version=2021-02-01&format=text") ||
+        [ -z "${resource_id}" ]; then
+        log "Shutdown: IMDS unavailable, ${IDLE_SINCE_TAG} not cleared"
+        return 0
+    fi
+    if arm_tags Delete "{\"${IDLE_SINCE_TAG}\": \"\"}"; then
+        log "Shutdown: cleared ${IDLE_SINCE_TAG}"
+    else
+        log "Shutdown: clearing ${IDLE_SINCE_TAG} failed"
+    fi
+    return 0
+}
+
 main() {
+    if [ "${1:-}" = "--clear" ]; then
+        clear_idle_since
+        return
+    fi
     if [ "${CHECK_SESSIONS}" = "1" ]; then
         check_sessions
     fi

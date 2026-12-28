@@ -9,11 +9,11 @@ Enable it with `azure_idle_reporter` in a host's `server_features`. Debian only.
 
 ## Tag contract
 
-| Tag                   | Written by           | Meaning                                                                                                                                             |
-| --------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `IdleHeartbeat`       | this role, every run | UTC time of the run, e.g. `2026-12-28T09:00:00Z`                                                                                                    |
-| `IdleSince`           | this role            | UTC time the VM became idle. Set on the busy-to-idle transition and kept while the VM stays idle; removed when it is busy and once after every boot |
-| `AutoStopIdleMinutes` | the owner, in Azure  | Minutes of idleness before the function deallocates the VM. The role never writes or removes it: the function treats an empty value as invalid      |
+| Tag                   | Written by           | Meaning                                                                                                                                                                                              |
+| --------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `IdleHeartbeat`       | this role, every run | UTC time of the run, e.g. `2026-12-28T09:00:00Z`                                                                                                                                                     |
+| `IdleSince`           | this role            | UTC time the VM became idle. Set on the busy-to-idle transition and kept while the VM stays idle; removed when it is busy, at shutdown (best effort) and before the first heartbeat after every boot |
+| `AutoStopIdleMinutes` | the owner, in Azure  | Minutes of idleness before the function deallocates the VM. The role never writes or removes it: the function treats an empty value as invalid                                                       |
 
 The function also rejects timestamps more than two minutes ahead of its clock,
 so the role keeps chrony (or systemd-timesyncd) running and writes nothing while
@@ -22,7 +22,7 @@ the clock is not synchronised.
 ## How it works
 
 A root systemd timer runs `/usr/local/libexec/azure-idle-reporter` every 5
-minutes (and 2 minutes after boot). The script and its config
+minutes, and 15 seconds after boot to clear a stale `IdleSince` quickly. The script and its config
 (`/etc/azure-idle-reporter.conf`) belong to root, so other accounts cannot
 change them. It needs only `curl` and `jq`: no Azure CLI and no secrets.
 
@@ -60,6 +60,15 @@ systemctl list-timers azure-idle-reporter.timer
 script logs it and writes nothing (it never writes `IdleSince` then). The
 heartbeat goes stale, and the function does not stop a VM with a stale
 heartbeat. A failed `IdleSince` delete also skips the heartbeat.
+
+**Shutdown.** `azure-idle-reporter-shutdown.service` runs
+`azure-idle-reporter --clear` when the VM shuts down or reboots, because
+Azure cannot see a reboot from inside the guest. It only deletes `IdleSince`,
+with 5-second timeouts and a 20-second stop limit, and never fails, so it
+cannot hold up the shutdown. After the boot, the first run (15 seconds in)
+clears `IdleSince` again before it writes a heartbeat. The function side
+also guards this window: it skips a VM whose last start is newer than its
+heartbeat ([DevSecNinja/az-vm-start-stop#190](https://github.com/DevSecNinja/az-vm-start-stop/pull/190)).
 
 **IMDS for root only.** Any local account can ask IMDS for the managed
 identity's token. With `azure_idle_reporter_imds_root_only` (default) and UFW

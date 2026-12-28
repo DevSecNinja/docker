@@ -67,16 +67,20 @@
   loop:
     - azure-idle-reporter.service
     - azure-idle-reporter.timer
+    - azure-idle-reporter-shutdown.service
   notify: Reload systemd for the idle reporter
 
 - name: Apply a pending systemd reload
   ansible.builtin.meta: flush_handlers
 
-- name: Enable and start the idle reporter timer
+- name: Enable and start the idle reporter timer and its shutdown hook
   ansible.builtin.systemd_service:
-    name: azure-idle-reporter.timer
+    name: "{{ item }}"
     enabled: true
     state: started
+  loop:
+    - azure-idle-reporter.timer
+    - azure-idle-reporter-shutdown.service
 
 # Any local account can ask IMDS for the managed identity's token. Only the
 # reporter (root) needs it, so other accounts, such as the agents' orca

@@ -1,0 +1,20 @@
+# {{ ansible_managed }}
+# Clears the IdleSince tag when the VM shuts down or reboots, best effort:
+# Azure cannot see a reboot from inside the guest. Ordered after the network,
+# so it stops before the network goes down. A short timeout keeps it from
+# holding up the shutdown.
+[Unit]
+Description=Clear the Azure IdleSince tag at shutdown
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true
+ExecStop={{ azure_idle_reporter_script }} --clear
+Environment=AZURE_IDLE_REPORTER_CONFIG={{ azure_idle_reporter_config }}
+TimeoutStopSec=20s
+
+[Install]
+WantedBy=multi-user.target

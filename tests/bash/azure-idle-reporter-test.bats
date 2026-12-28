@@ -302,6 +302,40 @@ requests() {
     [ "$status" -eq 1 ]
 }
 
+@test "idle reporter: --clear only removes IdleSince and never fails" {
+    run_reporter
+    rm -f "${STUB_STATE}/requests.log"
+    run env PATH="${STUBS}:${PATH}" bash "${REPORTER}" --clear
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Shutdown: cleared IdleSince"* ]]
+    run requests
+    [ "${#lines[@]}" -eq 1 ]
+    [ "${lines[0]}" = '{"operation":"Delete","properties":{"tags":{"IdleSince":""}}}' ]
+    [ ! -e "${STATE}/idle-since" ]
+
+    touch "${STUB_STATE}/fail-imds"
+    run env PATH="${STUBS}:${PATH}" bash "${REPORTER}" --clear
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"IMDS unavailable"* ]]
+    rm -f "${STUB_STATE}/fail-imds"
+    touch "${STUB_STATE}/fail-arm-delete"
+    run env PATH="${STUBS}:${PATH}" bash "${REPORTER}" --clear
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"clearing IdleSince failed"* ]]
+}
+
+@test "idle reporter: the first write after boot clears IdleSince before the heartbeat" {
+    for busy in no yes; do
+        rm -rf "${STATE}" "${STUB_STATE}/requests.log" "${STUBS}"/loginctl.sessions
+        [ "${busy}" = no ] || add_session 4 user
+        run_reporter
+        [ "$status" -eq 0 ]
+        run requests
+        [ "${lines[0]}" = '{"operation":"Delete","properties":{"tags":{"IdleSince":""}}}' ]
+        [ "$(jq -r '.properties.tags | has("IdleHeartbeat")' <<<"${lines[1]}")" = "true" ]
+    done
+}
+
 @test "idle reporter role: opt-in, root timer and IMDS limited to root" {
     local role="${REPO_ROOT}/ansible/roles/azure_idle_reporter"
     run grep -A1 "role: azure_idle_reporter" "${REPO_ROOT}/ansible/playbooks/main.yml"
@@ -315,5 +349,10 @@ requests() {
     run grep -F -- "-d 169.254.169.254/32 -m owner ! --uid-owner 0 -j REJECT" "${role}/tasks/main.yml"
     [ "$status" -eq 0 ]
     run grep '^azure_idle_reporter_interval: "5min"' "${role}/defaults/main.yml"
+    [ "$status" -eq 0 ]
+    local shutdown="${role}/templates/azure-idle-reporter-shutdown.service.j2"
+    run grep -F 'ExecStop={{ azure_idle_reporter_script }} --clear' "${shutdown}"
+    [ "$status" -eq 0 ]
+    run grep -E '^TimeoutStopSec=[0-9]+s$' "${shutdown}"
     [ "$status" -eq 0 ]
 }

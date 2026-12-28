@@ -3,7 +3,8 @@
 Description=Report Azure VM idleness every {{ azure_idle_reporter_interval }}
 
 [Timer]
-OnBootSec=2min
+# Soon after boot, to clear IdleSince from before the reboot quickly.
+OnBootSec=15s
 OnUnitActiveSec={{ azure_idle_reporter_interval }}
 AccuracySec=30s
 
