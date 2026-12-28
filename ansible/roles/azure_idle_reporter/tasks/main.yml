@@ -151,3 +151,25 @@
   when:
     - azure_idle_reporter_imds_root_only | bool
     - not azure_idle_reporter_ufw_rules.stat.exists
+
+- name: Check whether UFW is active
+  ansible.builtin.command: ufw status
+  register: azure_idle_reporter_ufw_status
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when:
+    - azure_idle_reporter_imds_root_only | bool
+    - azure_idle_reporter_ufw_rules.stat.exists
+
+# The rule sits in before.rules but is only enforced while UFW is active.
+- name: Warn when UFW is inactive and does not enforce the IMDS rule
+  ansible.builtin.debug:
+    msg: >-
+      azure_idle_reporter_imds_root_only is on, but UFW is not active: the
+      IMDS rule is not enforced and every local account can get the managed
+      identity token from IMDS.
+  when:
+    - azure_idle_reporter_imds_root_only | bool
+    - azure_idle_reporter_ufw_rules.stat.exists
+    - "(azure_idle_reporter_ufw_status.stdout | default('')) is not search('^Status: active', multiline=True)"

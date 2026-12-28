@@ -65,7 +65,9 @@ heartbeat. A failed `IdleSince` delete also skips the heartbeat.
 `azure-idle-reporter --clear` when the VM shuts down or reboots, because
 Azure cannot see a reboot from inside the guest. It only deletes `IdleSince`,
 with 5-second timeouts and a 20-second stop limit, and never fails, so it
-cannot hold up the shutdown. After the boot, the first run (15 seconds in)
+cannot hold up the shutdown. It is ordered so that systemd stops the reporter
+and its timer first, so no report still running can set `IdleSince` again
+after the clear. After the boot, the first run (15 seconds in)
 clears `IdleSince` again before it writes a heartbeat. The function side
 also guards this window: it skips a VM whose last start is newer than its
 heartbeat ([DevSecNinja/az-vm-start-stop#190](https://github.com/DevSecNinja/az-vm-start-stop/pull/190)).
@@ -74,7 +76,8 @@ heartbeat ([DevSecNinja/az-vm-start-stop#190](https://github.com/DevSecNinja/az-
 identity's token. With `azure_idle_reporter_imds_root_only` (default) and UFW
 installed, the role adds an owner-match rule to `/etc/ufw/before.rules` that
 refuses IMDS to every account except root, such as `orca` and its rootless
-containers.
+containers. UFW only enforces that rule while it is active: the role warns
+when UFW is missing or inactive (the `ufw` role enables it).
 
 ## Variables
 

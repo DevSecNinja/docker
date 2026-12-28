@@ -3,6 +3,10 @@
 # system commands, and the IMDS/ARM calls against a local HTTP stub.
 
 setup_file() {
+    # setup() skips every test without these; don't start the stub then.
+    if ! command -v jq >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then
+        return 0
+    fi
     REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
     export REPO_ROOT
     export REPORTER="${REPO_ROOT}/ansible/roles/azure_idle_reporter/files/azure-idle-reporter.sh"
@@ -405,5 +409,8 @@ EOF
     run grep -F 'ExecStop={{ azure_idle_reporter_script }} --clear' "${shutdown}"
     [ "$status" -eq 0 ]
     run grep -E '^TimeoutStopSec=[0-9]+s$' "${shutdown}"
+    [ "$status" -eq 0 ]
+    # Stopped after the reporter and its timer, so no report runs after the clear.
+    run grep -Fx 'Before=azure-idle-reporter.service azure-idle-reporter.timer' "${shutdown}"
     [ "$status" -eq 0 ]
 }
