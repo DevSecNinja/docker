@@ -1,0 +1,12 @@
+# {{ ansible_managed }}
+# Settings for {{ azure_idle_reporter_script }} (shell syntax).
+CHECK_SESSIONS={{ '1' if azure_idle_reporter_check_sessions | bool else '0' }}
+BUSY_PORTS="{{ azure_idle_reporter_busy_ports | join(' ') }}"
+PROCESS_USER="{{ azure_idle_reporter_process_user }}"
+PROCESS_NAMES="{{ azure_idle_reporter_process_names | join(' ') }}"
+ORCA_USER="{{ azure_idle_reporter_orca_user }}"
+ORCA_CLI="{{ azure_idle_reporter_orca_cli }}"
+LOAD_THRESHOLD="{{ azure_idle_reporter_load_threshold }}"
+REQUIRE_TIME_SYNC={{ '1' if azure_idle_reporter_require_time_sync | bool else '0' }}
+HEARTBEAT_TAG="{{ azure_idle_reporter_heartbeat_tag }}"
+IDLE_SINCE_TAG="{{ azure_idle_reporter_idle_since_tag }}"

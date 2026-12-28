@@ -119,6 +119,11 @@
         - maintenance
         - automation
 
+    - role: azure_idle_reporter
+      when: "'azure_idle_reporter' in server_features"
+      tags:
+        - azure_idle_reporter
+
     - role: packages
       when: "'packages' in server_features"
       tags:

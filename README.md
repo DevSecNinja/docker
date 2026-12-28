@@ -49,7 +49,8 @@ For Ansible documentation and structure, see [ansible/README.md](ansible/README.
 │   │   ├── docker_compose_modules/  # Modular Docker Compose
 │   │   ├── github_ssh_keys/  # GitHub SSH keys management
 │   │   ├── maintenance/      # Automated maintenance
-│   │   └── orca_server/      # Remote Orca Server with rootless Docker
+│   │   ├── orca_server/      # Remote Orca Server with rootless Docker
+│   │   └── azure_idle_reporter/  # Azure VM idle tags for auto-stop
 │   └── scripts/               # Helper scripts
 │       ├── ansible-pull.sh   # Ansible-pull wrapper
 │       └── tests/            # Test scripts (deprecated)
@@ -108,6 +109,7 @@ Azure VM (Debian 13 arm64) for AI coding agents, isolated from the other servers
 - ✅ Automated maintenance (daily and weekly patches)
 - ✅ Remote Orca Server on loopback for the `orca` account, reached over SSH
 - ✅ Rootless Docker for the `orca` account (no rootful Docker daemon)
+- ✅ Idle reporting through VM tags for automatic deallocation (az-vm-start-stop)
 
 See [INSTALL.md](INSTALL.md#svlazorca-configuration) for the setup.
 

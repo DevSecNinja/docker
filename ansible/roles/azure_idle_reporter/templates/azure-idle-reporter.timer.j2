@@ -1,0 +1,11 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Report Azure VM idleness every {{ azure_idle_reporter_interval }}
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec={{ azure_idle_reporter_interval }}
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

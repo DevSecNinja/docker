@@ -1,0 +1,244 @@
+#!/usr/bin/env bats
+# Unit tests for the azure_idle_reporter script: the idle decision with mocked
+# system commands, and the IMDS/ARM calls against a local HTTP stub.
+
+setup_file() {
+    REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
+    export REPO_ROOT
+    export REPORTER="${REPO_ROOT}/ansible/roles/azure_idle_reporter/files/azure-idle-reporter.sh"
+    export STUB_STATE="${BATS_FILE_TMPDIR}/stub"
+    mkdir -p "${STUB_STATE}"
+    python3 "${BATS_TEST_DIRNAME}/fixtures/azure-stub.py" "${STUB_STATE}" 3>&- &
+    echo "$!" >"${BATS_FILE_TMPDIR}/stub.pid"
+    for _ in $(seq 1 50); do
+        [ -s "${STUB_STATE}/port" ] && break
+        sleep 0.1
+    done
+    [ -s "${STUB_STATE}/port" ]
+}
+
+teardown_file() {
+    kill "$(cat "${BATS_FILE_TMPDIR}/stub.pid")" 2>/dev/null || true
+}
+
+# Writes an executable stub that prints a file's content and exits with the
+# code stored next to it (default 0).
+make_stub() {
+    local name=$1
+    cat >"${STUBS}/${name}" <<EOF
+#!/usr/bin/env bash
+cat "${STUBS}/${name}.out" 2>/dev/null
+exit "\$(cat "${STUBS}/${name}.rc" 2>/dev/null || echo 0)"
+EOF
+    chmod +x "${STUBS}/${name}"
+}
+
+setup() {
+    if ! command -v jq >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then
+        skip "jq and python3 are required"
+    fi
+    rm -f "${STUB_STATE}"/requests.log "${STUB_STATE}"/fail-*
+
+    STUBS="${BATS_TEST_TMPDIR}/bin"
+    mkdir -p "${STUBS}"
+    for name in loginctl ss pgrep id timedatectl orca-ide; do
+        make_stub "${name}"
+    done
+    echo 1 >"${STUBS}/pgrep.rc"
+    echo 1001 >"${STUBS}/id.out"
+    echo yes >"${STUBS}/timedatectl.out"
+    echo '{"ok": true, "result": {"agents": []}}' >"${STUBS}/orca-ide.out"
+    # runuser -u USER -- COMMAND...: run COMMAND as the current user
+    cat >"${STUBS}/runuser" <<'EOF'
+#!/usr/bin/env bash
+while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do shift; done
+shift
+exec "$@"
+EOF
+    chmod +x "${STUBS}/runuser"
+
+    echo "0.01 0.02 0.03 1/100 1234" >"${BATS_TEST_TMPDIR}/loadavg"
+    export STATE="${BATS_TEST_TMPDIR}/state"
+    export AZURE_IDLE_REPORTER_CONFIG="${BATS_TEST_TMPDIR}/reporter.conf"
+    local port
+    port=$(cat "${STUB_STATE}/port")
+    cat >"${AZURE_IDLE_REPORTER_CONFIG}" <<EOF
+IMDS_URL="http://127.0.0.1:${port}"
+ARM_URL="http://127.0.0.1:${port}"
+STATE_DIR="${STATE}"
+BUSY_PORTS="22 6768"
+PROCESS_USER="orca"
+ORCA_USER="orca"
+ORCA_CLI="${STUBS}/orca-ide"
+LOADAVG_FILE="${BATS_TEST_TMPDIR}/loadavg"
+LOAD_THRESHOLD="0.5"
+EOF
+}
+
+run_reporter() {
+    run env PATH="${STUBS}:${PATH}" bash "${REPORTER}"
+}
+
+# Prints the ARM request bodies, one compact JSON object per line.
+requests() {
+    jq -c '.body' "${STUB_STATE}/requests.log" 2>/dev/null
+}
+
+@test "idle reporter: first idle run after boot clears IdleSince, then sets IdleSince and IdleHeartbeat" {
+    run_reporter
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Decision: idle"* ]]
+    run requests
+    [ "${#lines[@]}" -eq 2 ]
+    [ "${lines[0]}" = '{"operation":"Delete","properties":{"tags":{"IdleSince":""}}}' ]
+    local heartbeat idle_since
+    heartbeat=$(jq -r '.properties.tags.IdleHeartbeat' <<<"${lines[1]}")
+    idle_since=$(jq -r '.properties.tags.IdleSince' <<<"${lines[1]}")
+    [ "$(jq -r '.operation' <<<"${lines[1]}")" = "Merge" ]
+    [ "${idle_since}" = "${heartbeat}" ]
+}
+
+@test "idle reporter: stays idle and keeps the original IdleSince" {
+    run_reporter
+    first_since=$(requests | tail -n 1 | jq -r '.properties.tags.IdleSince')
+    sleep 1
+    rm -f "${STUB_STATE}/requests.log"
+    run_reporter
+    [ "$status" -eq 0 ]
+    run requests
+    [ "${#lines[@]}" -eq 1 ]
+    [ "$(jq -r '.properties.tags.IdleSince' <<<"${lines[0]}")" = "${first_since}" ]
+    [ "$(jq -r '.properties.tags.IdleHeartbeat' <<<"${lines[0]}")" != "${first_since}" ]
+}
+
+@test "idle reporter: turning busy clears IdleSince before writing the heartbeat" {
+    run_reporter
+    rm -f "${STUB_STATE}/requests.log"
+    echo "2 1001 orca pts/0" >"${STUBS}/loginctl.out"
+    run_reporter
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Busy: sessions: 1 logged-in session(s)"* ]]
+    run requests
+    [ "${#lines[@]}" -eq 2 ]
+    [ "${lines[0]}" = '{"operation":"Delete","properties":{"tags":{"IdleSince":""}}}' ]
+    [ "$(jq -c '.properties.tags | keys' <<<"${lines[1]}")" = '["IdleHeartbeat"]' ]
+    [ ! -e "${STATE}/idle-since" ]
+}
+
+@test "idle reporter: each check on its own makes the VM busy" {
+    local check
+    for check in session port process orca load; do
+        rm -f "${STUBS}"/*.out.busy
+        echo "" >"${STUBS}/loginctl.out"
+        echo "" >"${STUBS}/ss.out"
+        echo 1 >"${STUBS}/pgrep.rc"
+        echo '{"ok": true, "result": {"agents": []}}' >"${STUBS}/orca-ide.out"
+        echo "0.01 0.02 0.03 1/100 1234" >"${BATS_TEST_TMPDIR}/loadavg"
+        case ${check} in
+        session) echo "3 1000 jean-paul pts/1" >"${STUBS}/loginctl.out" ;;
+        port) echo "ESTAB 0 0 127.0.0.1:6768 127.0.0.1:50000" >"${STUBS}/ss.out" ;;
+        process) echo 0 >"${STUBS}/pgrep.rc" && echo 4242 >"${STUBS}/pgrep.out" ;;
+        orca) echo '{"ok": true, "result": {"agents": [{"id": "a"}]}}' >"${STUBS}/orca-ide.out" ;;
+        load) echo "1.50 1.20 0.90 1/100 1234" >"${BATS_TEST_TMPDIR}/loadavg" ;;
+        *) false ;;
+        esac
+        run_reporter
+        [ "$status" -eq 0 ]
+        [[ "$output" == *"Decision: busy"* ]] || {
+            echo "check '${check}' did not make the VM busy: ${output}" >&2
+            false
+        }
+    done
+}
+
+@test "idle reporter: a check that cannot run counts as busy" {
+    echo 1 >"${STUBS}/loginctl.rc"
+    run_reporter
+    [[ "$output" == *"Busy: sessions: loginctl failed"* ]]
+
+    echo 0 >"${STUBS}/loginctl.rc"
+    echo 1 >"${STUBS}/orca-ide.rc"
+    run_reporter
+    [[ "$output" == *"Busy: orca: agent list failed"* ]]
+
+    echo 0 >"${STUBS}/orca-ide.rc"
+    echo '{"ok": false}' >"${STUBS}/orca-ide.out"
+    run_reporter
+    [[ "$output" == *"Busy: orca: unexpected agent list output"* ]]
+}
+
+@test "idle reporter: IMDS failure writes no tags" {
+    touch "${STUB_STATE}/fail-imds"
+    run_reporter
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"IMDS"* ]]
+    [ ! -s "${STUB_STATE}/requests.log" ]
+    [ ! -e "${STATE}/idle-since" ]
+}
+
+@test "idle reporter: failing to clear IdleSince leaves the heartbeat stale" {
+    run_reporter
+    rm -f "${STUB_STATE}/requests.log"
+    touch "${STUB_STATE}/fail-arm-delete"
+    echo "ESTAB 0 0 10.0.0.4:22 192.0.2.10:50000" >"${STUBS}/ss.out"
+    run_reporter
+    [ "$status" -ne 0 ]
+    run requests
+    [ "${#lines[@]}" -eq 1 ]
+    [ "$(jq -r '.operation' <<<"${lines[0]}")" = "Delete" ]
+}
+
+@test "idle reporter: failing ARM write keeps IdleSince state unset" {
+    touch "${STUB_STATE}/fail-arm-merge"
+    run_reporter
+    [ "$status" -ne 0 ]
+    [ ! -e "${STATE}/idle-since" ]
+}
+
+@test "idle reporter: unsynchronised clock writes no tags" {
+    echo no >"${STUBS}/timedatectl.out"
+    run_reporter
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"Clock not synchronised"* ]]
+    [ ! -s "${STUB_STATE}/requests.log" ]
+}
+
+@test "idle reporter: only ever touches IdleHeartbeat and IdleSince, never AutoStopIdleMinutes" {
+    run_reporter
+    echo "2 1001 orca pts/0" >"${STUBS}/loginctl.out"
+    run_reporter
+    run bash -c "jq -r '.body.properties.tags | keys[]' '${STUB_STATE}/requests.log' | sort -u"
+    [ "$output" = "$(printf 'IdleHeartbeat\nIdleSince')" ]
+    run grep -c AutoStopIdleMinutes "${REPORTER}"
+    [ "$output" = "0" ]
+}
+
+@test "idle reporter: timestamps are UTC ISO 8601 and not ahead of the clock" {
+    run_reporter
+    local heartbeat
+    heartbeat=$(requests | tail -n 1 | jq -r '.properties.tags.IdleHeartbeat')
+    [[ "${heartbeat}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]
+    [ "$(date -u -d "${heartbeat}" +%s)" -le "$(date -u +%s)" ]
+}
+
+@test "idle reporter: sends the managed identity token only as a bearer header" {
+    run_reporter
+    run jq -r '.auth' "${STUB_STATE}/requests.log"
+    [ "${lines[0]}" = "Bearer test-token" ]
+    run grep -E 'curl[^|]*Bearer' "${REPORTER}"
+    [ "$status" -eq 1 ]
+}
+
+@test "idle reporter role: opt-in, root timer and IMDS limited to root" {
+    local role="${REPO_ROOT}/ansible/roles/azure_idle_reporter"
+    run grep -A1 "role: azure_idle_reporter" "${REPO_ROOT}/ansible/playbooks/main.yml"
+    [[ "$output" == *"'azure_idle_reporter' in server_features"* ]]
+    run grep "^OnUnitActiveSec=" "${role}/templates/azure-idle-reporter.timer.j2"
+    [ "$status" -eq 0 ]
+    run grep -E '^(User|DynamicUser)=' "${role}/templates/azure-idle-reporter.service.j2"
+    [ "$status" -eq 1 ]
+    run grep -F -- "-d 169.254.169.254/32 -m owner ! --uid-owner 0 -j REJECT" "${role}/tasks/main.yml"
+    [ "$status" -eq 0 ]
+    run grep '^azure_idle_reporter_interval: "5min"' "${role}/defaults/main.yml"
+    [ "$status" -eq 0 ]
+}
