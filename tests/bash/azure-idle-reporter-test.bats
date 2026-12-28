@@ -162,7 +162,7 @@ requests() {
         session) add_session 3 user ;;
         port) echo "ESTAB 0 0 127.0.0.1:6768 127.0.0.1:50000" >"${STUBS}/ss.out" ;;
         process) echo 0 >"${STUBS}/pgrep.rc" && echo 4242 >"${STUBS}/pgrep.out" ;;
-        orca) echo '{"ok": true, "result": {"agents": [{"id": "a"}], "truncated": false}}' >"${STUBS}/orca-ide.out" ;;
+        orca) echo '{"ok": true, "result": {"agents": [{"id": "a", "state": "waiting"}], "truncated": false}}' >"${STUBS}/orca-ide.out" ;;
         load) echo "1.50 1.20 0.90 1/100 1234" >"${BATS_TEST_TMPDIR}/loadavg" ;;
         *) false ;;
         esac
@@ -219,6 +219,8 @@ EOF
     for listing in '{"ok": false}' \
         '{"ok": true, "result": {"agents": [], "truncated": true}}' \
         '{"ok": true, "result": {"agents": null}}' \
+        '{"ok": true, "result": {"agents": [{"id": "a"}]}}' \
+        '{"ok": true, "result": {"agents": [{"id": "a", "state": "sleeping"}]}}' \
         '{"ok": true, "result": {}}'; do
         echo "${listing}" >"${STUBS}/orca-ide.out"
         run_reporter
@@ -227,6 +229,26 @@ EOF
             false
         }
     done
+}
+
+@test "idle reporter: an agent changing state between queries still counts as busy" {
+    # orca-ide stub for an agent that moves from waiting to working: a
+    # --state filter always misses it, the full listing shows it.
+    cat >"${STUBS}/orca-ide" <<'EOF'
+#!/usr/bin/env bash
+if [[ " $* " == *" --state "* ]]; then
+    echo '{"ok": true, "result": {"agents": [], "truncated": false}}'
+else
+    echo '{"ok": true, "result": {"agents": [{"id": "a", "state": "working"}], "truncated": false}}'
+fi
+EOF
+    run_reporter
+    [[ "$output" == *"Busy: orca: 1 agent(s) working, blocked or waiting"* ]]
+
+    echo '{"ok": true, "result": {"agents": [{"id": "a", "state": "done"}], "truncated": false}}' >"${STUBS}/orca-ide.out"
+    make_stub orca-ide
+    run_reporter
+    [[ "$output" == *"Decision: idle"* ]]
 }
 
 @test "idle reporter: manager sessions of lingering accounts do not count as logged in" {

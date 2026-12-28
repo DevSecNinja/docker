@@ -34,10 +34,9 @@ change them. It needs only `curl` and `jq`: no Azure CLI and no secrets.
    - an agent CLI (`copilot`, `claude`, `codex`, `opencode`, `gemini`, `aider`)
      running as `azure_idle_reporter_process_user`, matched on the executable
      or the script node or python runs, so `tail -f .../copilot` does not count
-   - an Orca agent in the working, blocked or waiting state, from
-     `orca-ide agent list --state <state> --json` run as
-     `azure_idle_reporter_orca_user` (a truncated or malformed listing counts
-     as busy)
+   - an Orca agent in the working, blocked or waiting state, from one
+     `orca-ide agent list --json` run as `azure_idle_reporter_orca_user` (a
+     truncated or malformed listing, or an unknown state, counts as busy)
    - a 15-minute load average at or above `azure_idle_reporter_load_threshold`
 
    A check that cannot run counts as busy.

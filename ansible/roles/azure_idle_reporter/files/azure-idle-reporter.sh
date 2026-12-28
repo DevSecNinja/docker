@@ -115,23 +115,25 @@ check_orca_agents() {
         busy "orca: unknown user ${ORCA_USER}"
         return
     fi
-    local state output count
-    for state in working blocked waiting; do
-        if ! output=$(runuser -u "${ORCA_USER}" -- env "XDG_RUNTIME_DIR=/run/user/${uid}" \
-            timeout 30 "${ORCA_CLI}" agent list --state "${state}" --json 2>/dev/null); then
-            busy "orca: agent list failed"
-            return
-        fi
-        # A truncated listing did not check every workspace, so it cannot
-        # prove that nothing is working.
-        if ! count=$(jq -er 'select(.ok == true and (.result.agents | type) == "array" and .result.truncated != true) | .result.agents | length' <<<"${output}" 2>/dev/null); then
-            busy "orca: unexpected agent list output"
-            return
-        fi
-        if [ "${count}" -gt 0 ]; then
-            busy "orca: ${count} agent(s) ${state}"
-        fi
-    done
+    local output count
+    # One unfiltered listing: separate --state queries could each miss an
+    # agent that moves from waiting to working between them.
+    if ! output=$(runuser -u "${ORCA_USER}" -- env "XDG_RUNTIME_DIR=/run/user/${uid}" \
+        timeout 30 "${ORCA_CLI}" agent list --json 2>/dev/null); then
+        busy "orca: agent list failed"
+        return
+    fi
+    # A truncated listing did not check every workspace, so it cannot prove
+    # that nothing is working. An unknown state counts as malformed.
+    if ! count=$(jq -er 'select(.ok == true and (.result.agents | type) == "array" and .result.truncated != true
+        and all(.result.agents[]; .state | IN("working", "blocked", "waiting", "done")))
+        | [.result.agents[] | select(.state != "done")] | length' <<<"${output}" 2>/dev/null); then
+        busy "orca: unexpected agent list output"
+        return
+    fi
+    if [ "${count}" -gt 0 ]; then
+        busy "orca: ${count} agent(s) working, blocked or waiting"
+    fi
 }
 
 check_load() {
