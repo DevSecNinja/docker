@@ -13,6 +13,9 @@ github_ssh_keys_target_user: jean-paul
 # Ensure only GitHub SSH Keys are kept, removes other SSH keys
 github_ssh_keys_exclusive: true
 
+# Key-only SSH without root login (system_setup role)
+sshd_hardening_enabled: true
+
 # Chezmoi dotfiles user
 chezmoi_user: jean-paul
 
