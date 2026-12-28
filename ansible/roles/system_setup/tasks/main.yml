@@ -125,6 +125,14 @@
     - system_setup
     - ssh
 
+# Reload sshd now: a later failure would skip the handler, and the next run
+# would not notify it again because the drop-ins are already in place.
+- name: Apply SSH configuration changes before later tasks can fail
+  ansible.builtin.meta: flush_handlers
+  tags:
+    - system_setup
+    - ssh
+
 - name: Point /etc/resolv.conf to upstream resolver (non-stub)
   ansible.builtin.file:
     src: /run/systemd/resolve/resolv.conf
