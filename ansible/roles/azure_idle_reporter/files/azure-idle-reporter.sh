@@ -45,14 +45,26 @@ busy() {
     busy_reasons+=("$1")
 }
 
+# Login sessions only: systemd also registers "manager" sessions for the user
+# managers of lingering accounts (such as orca), which run without anyone
+# logged in.
 check_sessions() {
-    local sessions
+    local sessions id class count=0
     if ! sessions=$(loginctl list-sessions --no-legend 2>/dev/null); then
         busy "sessions: loginctl failed"
         return
     fi
-    local count
-    count=$(grep -c . <<<"${sessions}")
+    while read -r id _; do
+        [ -n "${id}" ] || continue
+        if ! class=$(loginctl show-session "${id}" --property=Class --value 2>/dev/null); then
+            busy "sessions: cannot read session ${id}"
+            return
+        fi
+        case ${class} in
+        user*) count=$((count + 1)) ;;
+        *) ;;
+        esac
+    done <<<"${sessions}"
     if [ "${count}" -gt 0 ]; then
         busy "sessions: ${count} logged-in session(s)"
     fi
@@ -105,7 +117,9 @@ check_orca_agents() {
             busy "orca: agent list failed"
             return
         fi
-        if ! count=$(jq -er 'select(.ok == true) | .result.agents | length' <<<"${output}" 2>/dev/null); then
+        # A truncated listing did not check every workspace, so it cannot
+        # prove that nothing is working.
+        if ! count=$(jq -er 'select(.ok == true and (.result.agents | type) == "array" and .result.truncated != true) | .result.agents | length' <<<"${output}" 2>/dev/null); then
             busy "orca: unexpected agent list output"
             return
         fi
@@ -156,11 +170,17 @@ main() {
     check_orca_agents
     check_load
 
+    mkdir -p "${STATE_DIR}"
+    local idle_since_file="${STATE_DIR}/idle-since" boot_marker="${STATE_DIR}/booted"
+
     local reason
     if [ "${#busy_reasons[@]}" -gt 0 ]; then
         for reason in "${busy_reasons[@]}"; do
             log "Busy: ${reason}"
         done
+        # Forget the idle start at once, even if the tags cannot be updated
+        # now, so a later idle run starts a new quiet period.
+        rm -f "${idle_since_file}"
     else
         log "Idle: no sessions, connections, agents or load"
     fi
@@ -182,11 +202,26 @@ main() {
         return 1
     fi
 
-    mkdir -p "${STATE_DIR}"
-    local idle_since_file="${STATE_DIR}/idle-since" boot_marker="${STATE_DIR}/booted"
+    if [ "${#busy_reasons[@]}" -gt 0 ]; then
+        # Clear IdleSince on every busy run, before the heartbeat: the local
+        # state cannot prove the tag is absent (a write may have reached ARM
+        # after curl gave up). If the delete fails, the heartbeat goes stale
+        # instead of vouching for an old IdleSince.
+        if ! arm_tags Delete "{\"${IDLE_SINCE_TAG}\": \"\"}"; then
+            log "ARM: clearing ${IDLE_SINCE_TAG} failed: not updating the heartbeat"
+            return 1
+        fi
+        touch "${boot_marker}"
+        if ! arm_tags Merge "{\"${HEARTBEAT_TAG}\": \"${now}\"}"; then
+            log "ARM: writing ${HEARTBEAT_TAG} failed"
+            return 1
+        fi
+        log "Decision: busy, ${HEARTBEAT_TAG}=${now}"
+        return 0
+    fi
 
     # The state directory lives in /run, so it is empty after a boot: clear
-    # the IdleSince tag once before anything else.
+    # the IdleSince tag once before the first idle report.
     if [ ! -e "${boot_marker}" ]; then
         if ! arm_tags Delete "{\"${IDLE_SINCE_TAG}\": \"\"}"; then
             log "ARM: clearing ${IDLE_SINCE_TAG} after boot failed: not updating tags"
@@ -195,25 +230,6 @@ main() {
         rm -f "${idle_since_file}"
         touch "${boot_marker}"
         log "Boot: cleared ${IDLE_SINCE_TAG}"
-    fi
-
-    if [ "${#busy_reasons[@]}" -gt 0 ]; then
-        # Clear IdleSince before the heartbeat: if the delete fails, the
-        # heartbeat goes stale instead of vouching for an old IdleSince.
-        if [ -e "${idle_since_file}" ]; then
-            if ! arm_tags Delete "{\"${IDLE_SINCE_TAG}\": \"\"}"; then
-                log "ARM: clearing ${IDLE_SINCE_TAG} failed: not updating the heartbeat"
-                return 1
-            fi
-            rm -f "${idle_since_file}"
-            log "Busy again: cleared ${IDLE_SINCE_TAG}"
-        fi
-        if ! arm_tags Merge "{\"${HEARTBEAT_TAG}\": \"${now}\"}"; then
-            log "ARM: writing ${HEARTBEAT_TAG} failed"
-            return 1
-        fi
-        log "Decision: busy, ${HEARTBEAT_TAG}=${now}"
-        return 0
     fi
 
     local idle_since

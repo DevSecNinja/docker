@@ -41,9 +41,27 @@ setup() {
 
     STUBS="${BATS_TEST_TMPDIR}/bin"
     mkdir -p "${STUBS}"
-    for name in loginctl ss pgrep id timedatectl orca-ide; do
+    for name in ss pgrep id timedatectl orca-ide; do
         make_stub "${name}"
     done
+    # loginctl list-sessions prints the sessions file; show-session prints
+    # the class stored for that session.
+    cat >"${STUBS}/loginctl" <<EOF
+#!/usr/bin/env bash
+case "\$1" in
+list-sessions)
+    cat "${STUBS}/loginctl.sessions" 2>/dev/null
+    exit "\$(cat "${STUBS}/loginctl.rc" 2>/dev/null || echo 0)"
+    ;;
+show-session)
+    cat "${STUBS}/loginctl.class.\$2"
+    ;;
+*)
+    exit 1
+    ;;
+esac
+EOF
+    chmod +x "${STUBS}/loginctl"
     echo 1 >"${STUBS}/pgrep.rc"
     echo 1001 >"${STUBS}/id.out"
     echo yes >"${STUBS}/timedatectl.out"
@@ -73,6 +91,12 @@ ORCA_CLI="${STUBS}/orca-ide"
 LOADAVG_FILE="${BATS_TEST_TMPDIR}/loadavg"
 LOAD_THRESHOLD="0.5"
 EOF
+}
+
+# add_session <id> <class>: a logind session for the loginctl stub
+add_session() {
+    echo "$1 1001 orca - - $2 - no -" >>"${STUBS}/loginctl.sessions"
+    echo "$2" >"${STUBS}/loginctl.class.$1"
 }
 
 run_reporter() {
@@ -114,7 +138,7 @@ requests() {
 @test "idle reporter: turning busy clears IdleSince before writing the heartbeat" {
     run_reporter
     rm -f "${STUB_STATE}/requests.log"
-    echo "2 1001 orca pts/0" >"${STUBS}/loginctl.out"
+    add_session 2 user
     run_reporter
     [ "$status" -eq 0 ]
     [[ "$output" == *"Busy: sessions: 1 logged-in session(s)"* ]]
@@ -129,16 +153,16 @@ requests() {
     local check
     for check in session port process orca load; do
         rm -f "${STUBS}"/*.out.busy
-        echo "" >"${STUBS}/loginctl.out"
+        rm -f "${STUBS}"/loginctl.sessions "${STUBS}"/loginctl.class.*
         echo "" >"${STUBS}/ss.out"
         echo 1 >"${STUBS}/pgrep.rc"
         echo '{"ok": true, "result": {"agents": []}}' >"${STUBS}/orca-ide.out"
         echo "0.01 0.02 0.03 1/100 1234" >"${BATS_TEST_TMPDIR}/loadavg"
         case ${check} in
-        session) echo "3 1000 jean-paul pts/1" >"${STUBS}/loginctl.out" ;;
+        session) add_session 3 user ;;
         port) echo "ESTAB 0 0 127.0.0.1:6768 127.0.0.1:50000" >"${STUBS}/ss.out" ;;
         process) echo 0 >"${STUBS}/pgrep.rc" && echo 4242 >"${STUBS}/pgrep.out" ;;
-        orca) echo '{"ok": true, "result": {"agents": [{"id": "a"}]}}' >"${STUBS}/orca-ide.out" ;;
+        orca) echo '{"ok": true, "result": {"agents": [{"id": "a"}], "truncated": false}}' >"${STUBS}/orca-ide.out" ;;
         load) echo "1.50 1.20 0.90 1/100 1234" >"${BATS_TEST_TMPDIR}/loadavg" ;;
         *) false ;;
         esac
@@ -162,9 +186,58 @@ requests() {
     [[ "$output" == *"Busy: orca: agent list failed"* ]]
 
     echo 0 >"${STUBS}/orca-ide.rc"
-    echo '{"ok": false}' >"${STUBS}/orca-ide.out"
+    local listing
+    for listing in '{"ok": false}' \
+        '{"ok": true, "result": {"agents": [], "truncated": true}}' \
+        '{"ok": true, "result": {"agents": null}}' \
+        '{"ok": true, "result": {}}'; do
+        echo "${listing}" >"${STUBS}/orca-ide.out"
+        run_reporter
+        [[ "$output" == *"Busy: orca: unexpected agent list output"* ]] || {
+            echo "not busy for: ${listing}" >&2
+            false
+        }
+    done
+}
+
+@test "idle reporter: manager sessions of lingering accounts do not count as logged in" {
+    add_session c1 manager
     run_reporter
-    [[ "$output" == *"Busy: orca: unexpected agent list output"* ]]
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Decision: idle"* ]]
+    add_session 7 user
+    run_reporter
+    [[ "$output" == *"Busy: sessions: 1 logged-in session(s)"* ]]
+}
+
+@test "idle reporter: every busy run clears IdleSince, even without local idle state" {
+    add_session 2 user
+    run_reporter
+    run_reporter
+    run requests
+    [ "${#lines[@]}" -eq 4 ]
+    [ "${lines[0]}" = '{"operation":"Delete","properties":{"tags":{"IdleSince":""}}}' ]
+    [ "$(jq -r '.operation' <<<"${lines[1]}")" = "Merge" ]
+    [ "${lines[2]}" = '{"operation":"Delete","properties":{"tags":{"IdleSince":""}}}' ]
+    [ "$(jq -r '.operation' <<<"${lines[3]}")" = "Merge" ]
+}
+
+@test "idle reporter: activity restarts the quiet period even when the tags cannot be updated" {
+    run_reporter
+    local first_since
+    first_since=$(requests | tail -n 1 | jq -r '.properties.tags.IdleSince')
+    # Busy while IMDS is down: nothing is written, but the idle start is gone
+    add_session 2 user
+    touch "${STUB_STATE}/fail-imds"
+    run_reporter
+    [ "$status" -ne 0 ]
+    [ ! -e "${STATE}/idle-since" ]
+    # Idle again: IdleSince starts over instead of reusing the old value
+    rm -f "${STUB_STATE}/fail-imds" "${STUBS}"/loginctl.sessions
+    sleep 1
+    run_reporter
+    [ "$status" -eq 0 ]
+    [ "$(requests | tail -n 1 | jq -r '.properties.tags.IdleSince')" != "${first_since}" ]
 }
 
 @test "idle reporter: IMDS failure writes no tags" {
@@ -205,7 +278,7 @@ requests() {
 
 @test "idle reporter: only ever touches IdleHeartbeat and IdleSince, never AutoStopIdleMinutes" {
     run_reporter
-    echo "2 1001 orca pts/0" >"${STUBS}/loginctl.out"
+    add_session 2 user
     run_reporter
     run bash -c "jq -r '.body.properties.tags | keys[]' '${STUB_STATE}/requests.log' | sort -u"
     [ "$output" = "$(printf 'IdleHeartbeat\nIdleSince')" ]
@@ -237,6 +310,8 @@ requests() {
     [ "$status" -eq 0 ]
     run grep -E '^(User|DynamicUser)=' "${role}/templates/azure-idle-reporter.service.j2"
     [ "$status" -eq 1 ]
+    run grep -F 'Environment=AZURE_IDLE_REPORTER_CONFIG={{ azure_idle_reporter_config }}' "${role}/templates/azure-idle-reporter.service.j2"
+    [ "$status" -eq 0 ]
     run grep -F -- "-d 169.254.169.254/32 -m owner ! --uid-owner 0 -j REJECT" "${role}/tasks/main.yml"
     [ "$status" -eq 0 ]
     run grep '^azure_idle_reporter_interval: "5min"' "${role}/defaults/main.yml"

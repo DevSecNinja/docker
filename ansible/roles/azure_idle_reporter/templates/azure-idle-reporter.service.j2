@@ -8,6 +8,7 @@ After=network-online.target time-sync.target
 [Service]
 Type=oneshot
 ExecStart={{ azure_idle_reporter_script }}
+Environment=AZURE_IDLE_REPORTER_CONFIG={{ azure_idle_reporter_config }}
 # Kept until the next boot: the idle state, and a marker that IdleSince was
 # cleared after this boot.
 RuntimeDirectory=azure-idle-reporter

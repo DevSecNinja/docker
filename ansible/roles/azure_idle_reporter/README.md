@@ -27,14 +27,16 @@ minutes (and 2 minutes after boot). The script and its config
 change them. It needs only `curl` and `jq`: no Azure CLI and no secrets.
 
 1. **Checks.** The VM is busy when any check finds activity:
-   - a logged-in session (`loginctl`)
+   - a logged-in user session (`loginctl`; the "manager" sessions systemd
+     keeps for lingering accounts such as `orca` do not count)
    - an established TCP connection on a port in `azure_idle_reporter_busy_ports`
      (SSH, and the Orca port on svlazorca)
    - an agent CLI (`copilot`, `claude`, `codex`, `opencode`, `gemini`, `aider`)
      running as `azure_idle_reporter_process_user`
    - an Orca agent in the working, blocked or waiting state, from
      `orca-ide agent list --state <state> --json` run as
-     `azure_idle_reporter_orca_user`
+     `azure_idle_reporter_orca_user` (a truncated or malformed listing counts
+     as busy)
    - a 15-minute load average at or above `azure_idle_reporter_load_threshold`
 
    A check that cannot run counts as busy.
@@ -43,8 +45,9 @@ change them. It needs only `curl` and `jq`: no Azure CLI and no secrets.
 3. **Tags.** It updates the tags with
    `PATCH {resourceId}/providers/Microsoft.Resources/tags/default?api-version=2021-04-01`:
    `Merge` for `IdleHeartbeat` and `IdleSince`, and `Delete` with
-   `{"IdleSince": ""}` to clear. When busy, it clears `IdleSince` before it
-   writes the heartbeat.
+   `{"IdleSince": ""}` to clear. Every busy run clears `IdleSince` before it
+   writes the heartbeat, and forgets the local idle start at once, even when
+   Azure cannot be reached, so the next idle run starts a new quiet period.
 
 Every decision and its reasons go to the journal:
 
