@@ -66,8 +66,8 @@ heartbeat. A failed `IdleSince` delete also skips the heartbeat.
 Azure cannot see a reboot from inside the guest. It only deletes `IdleSince`,
 with 5-second timeouts and a 20-second stop limit, and never fails, so it
 cannot hold up the shutdown. It is ordered so that systemd stops the reporter
-and its timer first, so no report still running can set `IdleSince` again
-after the clear. After the boot, the first run (15 seconds in)
+service first, so no report still running can set `IdleSince` again after
+the clear. After the boot, the first run (15 seconds in)
 clears `IdleSince` again before it writes a heartbeat. The function side
 also guards this window
 ([DevSecNinja/az-vm-start-stop#190](https://github.com/DevSecNinja/az-vm-start-stop/pull/190)):

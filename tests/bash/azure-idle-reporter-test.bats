@@ -225,6 +225,8 @@ EOF
         '{"ok": true, "result": {"agents": null}}' \
         '{"ok": true, "result": {"agents": [{"id": "a"}]}}' \
         '{"ok": true, "result": {"agents": [{"id": "a", "state": "sleeping"}]}}' \
+        '{"ok": true, "result": {"agents": [{"id": "a", "state": "working"}]}} {"ok": true, "result": {"agents": []}}' \
+        '' \
         '{"ok": true, "result": {}}'; do
         echo "${listing}" >"${STUBS}/orca-ide.out"
         run_reporter
@@ -410,7 +412,8 @@ EOF
     [ "$status" -eq 0 ]
     run grep -E '^TimeoutStopSec=[0-9]+s$' "${shutdown}"
     [ "$status" -eq 0 ]
-    # Stopped after the reporter and its timer, so no report runs after the clear.
-    run grep -Fx 'Before=azure-idle-reporter.service azure-idle-reporter.timer' "${shutdown}"
+    # Stopped after the reporter, so no report runs after the clear. Not
+    # ordered against the timer, which risks a boot ordering cycle.
+    run grep -Fx 'Before=azure-idle-reporter.service' "${shutdown}"
     [ "$status" -eq 0 ]
 }

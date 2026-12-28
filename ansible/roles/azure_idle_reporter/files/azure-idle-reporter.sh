@@ -124,10 +124,13 @@ check_orca_agents() {
         return
     fi
     # A truncated listing did not check every workspace, so it cannot prove
-    # that nothing is working. An unknown state counts as malformed.
-    if ! count=$(jq -er 'select(.ok == true and (.result.agents | type) == "array" and .result.truncated != true
+    # that nothing is working. An unknown state, or more than one JSON
+    # document, counts as malformed.
+    if ! count=$(jq -ser 'if length == 1 then .[0] else error("not one document") end
+        | select(.ok == true and (.result.agents | type) == "array" and .result.truncated != true
         and all(.result.agents[]; .state | IN("working", "blocked", "waiting", "done")))
-        | [.result.agents[] | select(.state != "done")] | length' <<<"${output}" 2>/dev/null); then
+        | [.result.agents[] | select(.state != "done")] | length' <<<"${output}" 2>/dev/null) ||
+        ! [[ "${count}" =~ ^[0-9]+$ ]]; then
         busy "orca: unexpected agent list output"
         return
     fi
