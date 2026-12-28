@@ -1,0 +1,64 @@
+---
+# Tasks for orca_server role
+- name: Check that this host can run the Orca server
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['distribution'] == "Debian"
+      - ansible_facts['distribution_major_version'] | int >= 13
+      - orca_server_arch in orca_server_releases
+      - orca_server_release.version is match('^v\d+\.\d+\.\d+$')
+      - orca_server_release.sha256 is match('^[a-f0-9]{64}$')
+    fail_msg: >-
+      orca_server supports Debian (13 or newer) on x86_64 and aarch64 only
+      (this host: {{ ansible_facts['distribution'] }} on {{ ansible_facts['architecture'] }}).
+    quiet: true
+  tags:
+    - orca_server
+
+- name: Read the glibc version
+  ansible.builtin.command: getconf GNU_LIBC_VERSION
+  register: orca_server_glibc
+  changed_when: false
+  check_mode: false
+  tags:
+    - orca_server
+
+- name: Check that glibc is new enough for the Orca server
+  ansible.builtin.assert:
+    that:
+      - (orca_server_glibc.stdout.split() | last) is version(orca_server_min_glibc, '>=')
+    fail_msg: >-
+      The Orca server needs glibc {{ orca_server_min_glibc }} or newer,
+      this host has {{ orca_server_glibc.stdout }}.
+    quiet: true
+  tags:
+    - orca_server
+
+# Static imports so the tags below reach every imported task.
+- name: Set up the dedicated Orca account
+  ansible.builtin.import_tasks: user.yml
+  tags:
+    - orca_server
+
+- name: Set up rootless Docker for the Orca account
+  ansible.builtin.import_tasks: docker_rootless.yml
+  tags:
+    - orca_server
+    - orca_server_docker
+
+- name: Install the Orca server
+  ansible.builtin.import_tasks: install.yml
+  tags:
+    - orca_server
+
+- name: Install the agent tools for the Orca account
+  ansible.builtin.import_tasks: tools.yml
+  when: orca_server_mise_tools_enabled | bool
+  tags:
+    - orca_server
+    - orca_server_tools
+
+- name: Run the Orca server as a user service
+  ansible.builtin.import_tasks: service.yml
+  tags:
+    - orca_server

@@ -1,0 +1,70 @@
+---
+# Rootless Docker for the Orca account; the system (rootful) daemon stays off
+- name: Add Docker's apt repository
+  ansible.builtin.deb822_repository:
+    name: docker
+    types: deb
+    uris: "{{ orca_server_docker_repo_url }}"
+    suites: "{{ ansible_facts['distribution_release'] }}"
+    components: stable
+    architectures: "{{ orca_server_docker_apt_arch_map[ansible_facts['architecture']] }}"
+    signed_by: "{{ orca_server_docker_repo_url }}/gpg"
+    install_python_debian: true
+  register: orca_server_docker_repo
+
+- name: Install Docker CE with the rootless extras
+  ansible.builtin.apt:
+    name: "{{ orca_server_docker_packages }}"
+    state: present
+    # Index a newly added repository before installing from it
+    update_cache: "{{ orca_server_docker_repo is changed }}"
+    allow_downgrade: true
+    lock_timeout: "{{ apt_lock_timeout | default(600) }}"
+  register: orca_server_docker_install
+  # A check run on a new host has not added Docker's repository yet.
+  ignore_errors: "{{ ansible_check_mode }}"
+
+# The packages enable and start the rootful daemon. Stop and mask it so only
+# the Orca account's own daemon runs; masking also keeps a package upgrade
+# from starting it again.
+- name: Stop and mask the rootful Docker units
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: stopped
+    enabled: false
+    masked: true
+  loop: "{{ orca_server_rootful_docker_units }}"
+  when: orca_server_docker_install is not failed
+
+# Rootless Docker's iptables (nft backend on Debian 13) needs this module
+# before the setup tool runs; nothing else may have loaded it yet.
+- name: Load the kernel modules rootless Docker networking needs
+  community.general.modprobe:
+    name: "{{ item }}"
+    state: present
+    persistent: present
+  loop: "{{ orca_server_kernel_modules }}"
+
+- name: Set up rootless Docker for the Orca account
+  ansible.builtin.command: /usr/bin/dockerd-rootless-setuptool.sh install
+  args:
+    creates: "{{ orca_server_home }}/.config/systemd/user/docker.service"
+  become: true
+  become_user: "{{ orca_server_user }}"
+  environment:
+    XDG_RUNTIME_DIR: "{{ orca_server_runtime_dir }}"
+    DBUS_SESSION_BUS_ADDRESS: "unix:path={{ orca_server_runtime_dir }}/bus"
+  when: orca_server_account_exists | bool
+
+- name: Enable and start the Orca account's Docker daemon
+  ansible.builtin.systemd_service:
+    name: docker.service
+    scope: user
+    enabled: true
+    state: started
+  become: true
+  become_user: "{{ orca_server_user }}"
+  environment:
+    XDG_RUNTIME_DIR: "{{ orca_server_runtime_dir }}"
+    DBUS_SESSION_BUS_ADDRESS: "unix:path={{ orca_server_runtime_dir }}/bus"
+  when: orca_server_account_exists | bool

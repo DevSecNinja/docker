@@ -75,6 +75,11 @@
       when: "'docker' in server_features"
       tags: docker
 
+    - role: orca_server
+      when: "'orca_server' in server_features"
+      tags:
+        - orca_server
+
     - role: apt_hold
       when: ansible_os_family == "Debian"
       tags:

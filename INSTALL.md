@@ -225,6 +225,67 @@ cloned there. The baseline in `ansible/inventory/host_vars/svlazorca.yml` covers
 **Note:** Weekly maintenance reboots the VM on Saturday at 08:00
 (`maintenance_weekly_reboot_enabled`).
 
+#### Orca server on svlazorca
+
+The `orca_server` role installs a [Remote Orca Server](https://orca.dev/docs/remote-servers)
+for the dedicated `orca` account, with rootless Docker. The server listens on
+`127.0.0.1:6768` only; you reach it through an SSH tunnel as `orca`. See
+[the role README](ansible/roles/orca_server/README.md) for the design.
+
+1. Create a fine-grained personal access token on your own GitHub account
+   (**Settings → Developer settings → Personal access tokens → Fine-grained
+   tokens → Generate new token**):
+
+   - **Expiration:** 90 days
+   - **Repository access:** Only select repositories →
+     `DevSecNinja/home-assistant-trek`
+   - **Repository permissions:** Contents read and write, Pull requests read
+     and write, Issues read and write, Actions read-only, Commit statuses
+     read-only, Metadata read-only
+   - **Account permissions:** Copilot Requests
+
+2. Sign in to GitHub as `orca`. `gh auth login --with-token` reads the token
+   from the terminal: paste it, press Enter, then Ctrl+D. It never lands in
+   the shell history, this repository or Ansible.
+
+   ```bash
+   ssh orca@<public-ip>
+   gh auth login --with-token
+   gh auth setup-git
+   gh auth status
+   git config --global user.name "Orca agent (svlazorca)"
+   git config --global user.email "14926452+DevSecNinja@users.noreply.github.com"
+   exit
+   ```
+
+   GitHub Copilot CLI (`copilot`) uses the same `gh` sign-in.
+
+3. Pair the Orca desktop app. On your own computer, forward the port and leave
+   it running:
+
+   ```bash
+   ssh -N -L 6768:127.0.0.1:6768 orca@<public-ip>
+   ```
+
+   In a second terminal, create an access link:
+
+   ```bash
+   ssh orca@<public-ip> orca-ide pair --address 127.0.0.1
+   ```
+
+   In Orca, open **Settings → Remote Orca Servers → Add server**, paste the
+   link and click **Add server**. Treat the link like a password.
+
+4. Start agents in **Manual** permission mode, so they ask before they run
+   commands or change files.
+
+Check the server as `orca`:
+
+```bash
+systemctl --user status orca-server.service docker.service
+docker run --rm hello-world
+```
+
 ## Automated Runs with Cron
 
 To automatically check for configuration updates, set up a cron job:

@@ -1,0 +1,56 @@
+---
+# GitHub CLI and GitHub Copilot CLI for the Orca account, pinned with mise
+- name: Install mise for the Orca account
+  ansible.builtin.include_role:
+    name: package_managers
+    tasks_from: install_mise.yml
+    apply:
+      tags:
+        - orca_server
+        - orca_server_tools
+  vars:
+    mise_user: "{{ orca_server_user }}" # noqa: var-naming[no-role-prefix]
+  when: orca_server_account_exists | bool
+
+- name: Create the Orca account's mise configuration directory
+  ansible.builtin.file:
+    path: "{{ orca_server_home }}/{{ item }}"
+    state: directory
+    owner: "{{ orca_server_user }}"
+    group: "{{ orca_server_user }}"
+    mode: "0755"
+  loop:
+    - .config
+    - .config/mise
+
+- name: Pin the agent tools in the Orca account's mise configuration
+  ansible.builtin.copy:
+    src: mise.toml
+    dest: "{{ orca_server_home }}/.config/mise/config.toml"
+    owner: "{{ orca_server_user }}"
+    group: "{{ orca_server_user }}"
+    mode: "0644"
+
+- name: Install the pinned agent tools
+  ansible.builtin.command: "{{ orca_server_home }}/.local/bin/mise install --yes"
+  args:
+    # Outside any project, so only the account's global config applies.
+    chdir: "{{ orca_server_home }}"
+  become: true
+  become_user: "{{ orca_server_user }}"
+  register: orca_server_mise_install
+  # mise marks each tool it installs with a check mark; already installed ones are skipped.
+  changed_when: (orca_server_mise_install.stderr + orca_server_mise_install.stdout) is search('✓')
+  when: not ansible_check_mode
+
+- name: Check the agent tools
+  ansible.builtin.command: "{{ orca_server_home }}/.local/share/mise/shims/{{ item }} --version"
+  args:
+    chdir: "{{ orca_server_home }}"
+  become: true
+  become_user: "{{ orca_server_user }}"
+  loop:
+    - gh
+    - copilot
+  changed_when: false
+  when: not ansible_check_mode

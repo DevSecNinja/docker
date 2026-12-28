@@ -1,0 +1,112 @@
+---
+# Default variables for orca_server role
+#
+# Installs a Remote Orca Server (https://orca.dev) for a dedicated, unprivileged
+# account with rootless Docker. The server listens on loopback only; clients
+# reach it over SSH. See the role README for the owner steps.
+
+# --- Dedicated account ---
+# Runs the Orca server, the agents and rootless Docker. It never gets sudo and
+# is never added to the docker group.
+orca_server_user: "orca"
+orca_server_user_comment: "Orca agent IDE server"
+orca_server_user_shell: "/bin/bash"
+
+# GitHub account whose public SSH keys may log in as the dedicated account (for
+# the SSH tunnel to the Orca server). Defaults to the host's github_ssh_keys
+# account. Exclusive mode keeps the account's authorized_keys to those keys.
+orca_server_github_keys_username: "{{ github_ssh_keys_username | default('') }}"
+orca_server_github_keys_exclusive: true
+
+# Size of the subordinate UID/GID range rootless Docker maps into containers.
+orca_server_subid_count: 65536
+
+# --- Orca server release (Renovate-managed) ---
+# Each architecture pins the GitHub release tag and the SHA-256 of its
+# orca-server tarball, taken from that release's orca-server-sha256sums.txt.
+# The checksums live here, not next to the archive, so a tampered release
+# cannot vouch for itself. Renovate updates the tag and the checksum together
+# (github-release-attachments datasource, see renovate.json5); the version only
+# changes through those PRs, never through Orca's own remote updater.
+orca_server_releases:
+  x64:
+    # renovate: datasource=github-release-attachments depName=stablyai/orca
+    version: "v1.4.309"
+    sha256: "17b9d229ae37922f9826a55060668cb3e4ab95f12c97bdbd75ffa24647ab7641"
+  arm64:
+    # renovate: datasource=github-release-attachments depName=stablyai/orca
+    version: "v1.4.309"
+    sha256: "067ebb0de3951b74ccb18cebf4233cf0aac2ae121137b2963c3bb1ce23911ac8"
+
+# Map Ansible's CPU architecture to Orca's release asset suffix.
+orca_server_arch_map:
+  x86_64: x64
+  aarch64: arm64
+orca_server_arch: "{{ orca_server_arch_map[ansible_facts['architecture']] | default('unsupported') }}"
+orca_server_release: "{{ orca_server_releases[orca_server_arch] | default({}) }}"
+orca_server_download_url: "https://github.com/stablyai/orca/releases/download/{{ orca_server_release.version }}/orca-server-linux-{{ orca_server_arch }}.tar.gz"
+
+# Root-owned install directory: the orca account cannot replace the binaries.
+orca_server_install_dir: "/opt/orca-server"
+
+# The server needs glibc 2.28 or newer.
+orca_server_min_glibc: "2.28"
+
+# --- Orca service (systemd user unit of the dedicated account) ---
+# Loopback only. Nothing is opened in UFW; clients use an SSH tunnel to this
+# address and port. A fixed --bind also stops a later network pairing from
+# widening the listener to every interface.
+orca_server_bind: "127.0.0.1"
+orca_server_port: 6768
+orca_server_pairing_address: "127.0.0.1"
+orca_server_service_name: "orca-server"
+# Extra environment for the service, e.g. per-terminal memory caps:
+#   orca_server_extra_env:
+#     ORCA_TERMINAL_MEMORY_MAX: "6G"
+#     ORCA_TERMINAL_MEMORY_SWAP_MAX: "0"
+orca_server_extra_env: {}
+
+# --- Rootless Docker ---
+# Docker CE packages come from Docker's apt repository. On hosts in the
+# docker_servers group this reuses the Renovate-pinned docker_packages list
+# from group_vars; elsewhere it installs the unpinned package names.
+orca_server_docker_packages: "{{ docker_packages | default(orca_server_docker_default_packages) }}"
+orca_server_docker_default_packages:
+  - docker-ce
+  - docker-ce-cli
+  - docker-ce-rootless-extras
+  - containerd.io
+  - docker-buildx-plugin
+  - docker-compose-plugin
+orca_server_docker_repo_url: "https://download.docker.com/linux/{{ ansible_facts['distribution'] | lower }}"
+orca_server_docker_apt_arch_map:
+  x86_64: amd64
+  aarch64: arm64
+
+# Host packages for rootless Docker, the server and the agents.
+orca_server_system_packages:
+  - acl
+  - ca-certificates
+  - curl
+  - dbus-user-session
+  - git
+  - kmod
+  - python3-debian
+  - slirp4netns
+  - uidmap
+
+# Rootful Docker must not run: these system units are stopped and masked.
+orca_server_rootful_docker_units:
+  - docker.socket
+  - docker.service
+  - containerd.service
+
+# Kernel modules loaded now and at boot for rootless Docker's iptables rules.
+orca_server_kernel_modules:
+  - nf_tables
+
+# --- Agent tools ---
+# Installs mise for the dedicated account and the tools pinned in
+# files/mise.toml (GitHub CLI and GitHub Copilot CLI). Renovate's mise manager
+# keeps that file current.
+orca_server_mise_tools_enabled: true

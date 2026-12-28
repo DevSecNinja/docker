@@ -25,6 +25,10 @@ ufw_allowed_ports: []
 # No chezmoi, Homebrew or mise for the admin user on this host
 maintenance_user_tools_enabled: false
 
+# Orca server (orca_server role): the dedicated orca account runs rootless
+# Docker and accepts only the GitHub keys of github_ssh_keys_username.
+orca_server_github_keys_exclusive: true
+
 # Server features to enable
 server_features:
   - system_setup
@@ -32,3 +36,4 @@ server_features:
   - ufw
   - ansible_pull_setup
   - maintenance
+  - orca_server

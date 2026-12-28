@@ -70,5 +70,38 @@
       versioningTemplate: "deb",
       registryUrlTemplate: "{{{registryUrl}}}",
     },
+    {
+      // One dependency per architecture: each block pins the release tag and
+      // the SHA-256 of that architecture's orca-server tarball. The
+      // github-release-attachments datasource finds the current checksum in
+      // the release's orca-server-sha256sums.txt and writes the matching
+      // checksum of the new release, so the tag and checksum move together.
+      customType: "regex",
+      description: "Track the Orca server release and its per-architecture checksums in the orca_server role",
+      managerFilePatterns: [
+        "/ansible/roles/orca_server/defaults/main\\.yml$/",
+      ],
+      matchStrings: [
+        "#\\s*renovate:\\s*datasource=github-release-attachments\\s+depName=(?<depName>\\S+)\\s*\\r?\\n\\s*version:\\s*\"(?<currentValue>[^\"]+)\"\\s*\\r?\\n\\s*sha256:\\s*\"(?<currentDigest>[a-f0-9]{64})\"",
+      ],
+      datasourceTemplate: "github-release-attachments",
+      // Only desktop/server release tags (v1.4.309); the repository also tags
+      // mobile builds (android-v0.0.85, mobile-ios-symbols-v0.0.85).
+      versioningTemplate: "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$",
+    },
+  ],
+  packageRules: [
+    {
+      // Orca ships almost daily and runs the agents on svlazorca: soak every
+      // release for 14 days and always wait for the owner to merge.
+      description: "Orca server: 14-day soak, own PR, never automerge",
+      matchDatasources: ["github-release-attachments"],
+      matchPackageNames: ["stablyai/orca"],
+      minimumReleaseAge: "14 days",
+      automerge: false,
+      groupName: null,
+      commitMessageSuffix: "",
+      addLabels: ["merge: manual"],
+    },
   ],
 }

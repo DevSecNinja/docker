@@ -65,3 +65,35 @@ jobs:
           name: test-results
           path: tests/bash/test-results.xml
           retention-days: 30
+
+  orca-server-role:
+    # Converges the orca_server role in a disposable Debian 13 systemd
+    # container on both CPU architectures svlazorca can run on.
+    name: orca_server role (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare the runner kernel for rootless Docker
+        # Ubuntu runners restrict unprivileged user namespaces through
+        # AppArmor (Debian hosts do not), and the container cannot load
+        # kernel modules itself.
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo modprobe nf_tables
+
+      - name: Converge and verify the role
+        run: tests/orca-server/run.sh
