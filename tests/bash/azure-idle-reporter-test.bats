@@ -175,6 +175,35 @@ requests() {
     done
 }
 
+@test "idle reporter: only an agent CLI executable counts, not a file named after one" {
+    # pgrep stub: match the script's pattern against the sample command lines.
+    cat >"${STUBS}/pgrep" <<EOF
+#!/usr/bin/env bash
+grep -nE -- "\${@: -1}" "${STUBS}/cmdlines" | cut -d: -f1 | grep .
+EOF
+    local cmdline
+    for cmdline in "tail -f /var/log/copilot" "less notes/claude" "vim codex" \
+        "grep -r gemini /home/orca" "/bin/bash /home/orca/.copilot/run.sh"; do
+        echo "${cmdline}" >"${STUBS}/cmdlines"
+        run_reporter
+        [[ "$output" == *"Decision: idle"* ]] || {
+            echo "'${cmdline}' made the VM busy: ${output}" >&2
+            false
+        }
+    done
+    for cmdline in "copilot --resume" \
+        "/home/orca/.local/share/mise/installs/aqua-github-copilot-cli/1.0.125/copilot" \
+        "node --no-warnings /usr/lib/node_modules/@openai/codex/bin/codex.js exec" \
+        "/usr/bin/python3 /home/orca/.local/bin/aider" "python3 -m aider"; do
+        echo "${cmdline}" >"${STUBS}/cmdlines"
+        run_reporter
+        [[ "$output" == *"Busy: processes: agent CLI running as orca"* ]] || {
+            echo "'${cmdline}' did not make the VM busy: ${output}" >&2
+            false
+        }
+    done
+}
+
 @test "idle reporter: a check that cannot run counts as busy" {
     echo 1 >"${STUBS}/loginctl.rc"
     run_reporter

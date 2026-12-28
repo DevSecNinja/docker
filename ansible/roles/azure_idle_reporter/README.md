@@ -32,7 +32,8 @@ change them. It needs only `curl` and `jq`: no Azure CLI and no secrets.
    - an established TCP connection on a port in `azure_idle_reporter_busy_ports`
      (SSH, and the Orca port on svlazorca)
    - an agent CLI (`copilot`, `claude`, `codex`, `opencode`, `gemini`, `aider`)
-     running as `azure_idle_reporter_process_user`
+     running as `azure_idle_reporter_process_user`, matched on the executable
+     or the script node or python runs, so `tail -f .../copilot` does not count
    - an Orca agent in the working, blocked or waiting state, from
      `orca-ide agent list --state <state> --json` run as
      `azure_idle_reporter_orca_user` (a truncated or malformed listing counts

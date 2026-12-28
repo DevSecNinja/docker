@@ -96,9 +96,10 @@ check_processes() {
     [ -n "${PROCESS_USER}" ] || return
     local names pattern pids rc=0
     names=$(tr ' ' '|' <<<"${PROCESS_NAMES}")
-    # The executable name at the start of the command line: "copilot ...",
-    # "/path/to/claude ..." or "node /path/to/codex ...".
-    pattern="(^|[ /])(${names})( |$)"
+    # Only the executable ("copilot ...", "/path/to/claude ...") or the script
+    # an interpreter runs ("node --flag /path/to/codex ...") counts, so a
+    # leftover "tail -f .../copilot" does not keep the VM busy.
+    pattern="^([^ ]*/)?((node|nodejs|bun|deno|python[0-9.]*)( +-[^ ]+)* +([^ ]*/)?)?(${names})(\.[cm]?js)?( |$)"
     pids=$(pgrep -u "${PROCESS_USER}" -f -- "${pattern}") || rc=$?
     case ${rc} in
     0) busy "processes: agent CLI running as ${PROCESS_USER} (pid ${pids//$'\n'/,})" ;;
