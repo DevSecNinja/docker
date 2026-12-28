@@ -20,6 +20,9 @@
     allow_downgrade: true
     lock_timeout: "{{ apt_lock_timeout | default(600) }}"
   register: orca_server_docker_install
+  # The package scripts only restart the masked system units: restart the
+  # account's own daemon so a new pinned version takes effect.
+  notify: Restart rootless Docker
   # A check run on a new host has not added Docker's repository yet.
   ignore_errors: "{{ ansible_check_mode }}"
 

@@ -12,12 +12,20 @@
     (orca_server_installed_version.content | default('') | b64decode).splitlines()[:1]
     != ['orca ' ~ (orca_server_release.version | regex_replace('^v', ''))]
   block:
+    # A fresh root-only directory: get_url must not reuse a file that another
+    # account placed at a predictable path.
+    - name: Create a private download directory
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: orca-server.
+      register: orca_server_download_dir
+
     - name: Download the Orca server and verify its pinned checksum
       ansible.builtin.get_url:
         url: "{{ orca_server_download_url }}"
-        dest: "/tmp/orca-server-linux-{{ orca_server_arch }}.tar.gz"
+        dest: "{{ orca_server_download_dir.path }}/orca-server.tar.gz"
         checksum: "sha256:{{ orca_server_release.sha256 }}"
-        mode: "0644"
+        mode: "0600"
 
     - name: Remove the previous Orca server release
       ansible.builtin.file:
@@ -34,7 +42,7 @@
 
     - name: Unpack the Orca server
       ansible.builtin.unarchive:
-        src: "/tmp/orca-server-linux-{{ orca_server_arch }}.tar.gz"
+        src: "{{ orca_server_download_dir.path }}/orca-server.tar.gz"
         dest: "{{ orca_server_install_dir }}"
         remote_src: true
         extra_opts:
@@ -44,10 +52,11 @@
       notify: Restart Orca server
 
   always:
-    - name: Remove the downloaded Orca server archive
+    - name: Remove the private download directory
       ansible.builtin.file:
-        path: "/tmp/orca-server-linux-{{ orca_server_arch }}.tar.gz"
+        path: "{{ orca_server_download_dir.path }}"
         state: absent
+      when: orca_server_download_dir.path is defined
 
 - name: Read the Orca server version
   ansible.builtin.command: "{{ orca_server_install_dir }}/bin/orca-ide --version"
