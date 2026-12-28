@@ -69,8 +69,12 @@ cannot hold up the shutdown. It is ordered so that systemd stops the reporter
 and its timer first, so no report still running can set `IdleSince` again
 after the clear. After the boot, the first run (15 seconds in)
 clears `IdleSince` again before it writes a heartbeat. The function side
-also guards this window: it skips a VM whose last start is newer than its
-heartbeat ([DevSecNinja/az-vm-start-stop#190](https://github.com/DevSecNinja/az-vm-start-stop/pull/190)).
+also guards this window
+([DevSecNinja/az-vm-start-stop#190](https://github.com/DevSecNinja/az-vm-start-stop/pull/190)):
+it skips a VM until Resource Health has reported it available for a grace
+period after a start or reboot (`AutoSchedule__PostStartGraceMinutes`,
+default 20, and also when that status cannot be read), and it deletes
+`IdleSince` on opted-in VMs it finds stopped or deallocated.
 
 **IMDS for root only.** Any local account can ask IMDS for the managed
 identity's token. With `azure_idle_reporter_imds_root_only` (default) and UFW
