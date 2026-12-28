@@ -142,7 +142,8 @@ check_load() {
         busy "load: cannot read ${LOADAVG_FILE}"
         return
     fi
-    if ! awk -v load="${load15}" -v max="${LOAD_THRESHOLD}" 'BEGIN { exit !(load < max) }'; then
+    # Not "load": gawk reserves that name and would fail, making every run busy.
+    if ! awk -v cur="${load15}" -v max="${LOAD_THRESHOLD}" 'BEGIN { exit !(cur < max) }'; then
         busy "load: 15-minute load ${load15} >= ${LOAD_THRESHOLD}"
     fi
 }
