@@ -71,7 +71,7 @@ tasks:
   install:ansible-roles:
     desc: Install required Ansible roles
     cmds:
-      - ansible-galaxy role install geerlingguy.docker --force
+      - ansible-galaxy role install -r {{.ANSIBLE_DIR}}/requirements.yml --force
 
   install:bats:
     desc: Install Bats testing framework (via mise if available, otherwise fallback)
