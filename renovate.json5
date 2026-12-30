@@ -19,7 +19,24 @@
   "ansible-galaxy": {
     managerFilePatterns: ["/requirements\\.ya?ml$/"],
   },
+  packageRules: [
+    {
+      description: "Git-sourced roles pinned to a commit are tracked by the custom manager below",
+      matchManagers: ["ansible-galaxy"],
+      matchDepNames: ["geerlingguy.docker"],
+      enabled: false,
+    },
+  ],
   customManagers: [
+    {
+      customType: "regex",
+      description: "Track digest-pinned Git roles in ansible/requirements.yml",
+      managerFilePatterns: ["/^ansible/requirements\\.ya?ml$/"],
+      matchStrings: [
+        "src:\\s*https://github\\.com/(?<depName>[^/\\s]+/[^/\\s]+?)(?:\\.git)?\\s*\\n\\s*scm:\\s*git\\s*\\n\\s*version:\\s*\"?(?<currentDigest>[a-f0-9]{40})\"?\\s*#\\s*(?<currentValue>\\S+)",
+      ],
+      datasourceTemplate: "github-tags",
+    },
     {
       customType: "regex",
       description: "Track Python version in .mise.toml",

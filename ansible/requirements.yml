@@ -1,8 +1,14 @@
 ---
-# External roles from Ansible Galaxy
+# External roles and collections
 roles:
+  # Installed from the upstream GitHub repository rather than Ansible Galaxy,
+  # pinned to the commit of the release tag (in the comment). Galaxy has been
+  # offline since 2026-12-26 after a security incident. Renovate tracks the
+  # tag and digest through a custom manager in renovate.json5.
   - name: geerlingguy.docker
-    version: 7.9.0
+    src: https://github.com/geerlingguy/ansible-role-docker.git
+    scm: git
+    version: "30ba30832134ac03714bb1813ded1560b8478563" # 7.9.0
 
 collections:
   - name: community.general
