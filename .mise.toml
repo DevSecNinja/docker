@@ -14,7 +14,7 @@ python = "3.15.2"
 # with pipx's default interpreter (the CI runner's system Python 3.12) unless
 # the tool sets its own, so give ansible the Python pinned above (keep the two
 # in step).
-"pipx:ansible" = { version = "14.6.0", python = "3.15.2" }
+"pipx:ansible" = { version = "15.1.0", python = "3.15.2" }
 "pipx:ansible-lint" = "26.11.1"
 "pipx:yamllint" = "1.38.0"
 # Lint tools run by .github/workflows/lint.yml (Renovate keeps them current).
