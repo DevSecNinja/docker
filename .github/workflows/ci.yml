@@ -7,9 +7,9 @@ name: CI - Bats Tests
       - main
     paths-ignore:
       - "*.md"
+  # No paths filter on pull_request: "Run Bats Tests" is a required check,
+  # so it must report on every PR, including docs-only ones.
   pull_request:
-    paths-ignore:
-      - "*.md"
   workflow_dispatch:
 
 concurrency:
