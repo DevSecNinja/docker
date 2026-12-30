@@ -10,7 +10,10 @@ python = "3.15.2"
 "aqua:go-task/task" = "3.54.0"
 
 # Ansible and related tools
-"pipx:ansible" = "14.6.0"
+# ansible 15+ (ansible-core 2.22) needs Python 3.13+. mise installs pipx tools
+# with pipx's default interpreter (the CI runner's system Python 3.12) unless
+# the tool sets its own, so pin ansible to the Python minor used above.
+"pipx:ansible" = { version = "14.6.0", python = "3.15" }
 "pipx:ansible-lint" = "26.11.1"
 "pipx:yamllint" = "1.38.0"
 # Lint tools run by .github/workflows/lint.yml (Renovate keeps them current).
