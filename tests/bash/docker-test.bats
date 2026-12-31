@@ -26,10 +26,23 @@ setup() {
 
 @test "docker-test: required roles can be installed" {
 	cd "$ANSIBLE_DIR"
-	# Try to install roles, but don't fail if some are unavailable
-	ansible-galaxy install -r requirements.yml --ignore-errors || true
-	# Just check that the command ran (exit code can be 0 or non-zero)
-	[ -f requirements.yml ]
+	run ansible-galaxy role install -r requirements.yml
+	if [ "${status}" -ne 0 ]; then
+		echo "ansible-galaxy role install failed (exit ${status}):" >&2
+		echo "${output}" >&2
+	fi
+	[ "${status}" -eq 0 ]
+
+	# The playbook tests need the pinned version on the roles path, so check it
+	# is actually there rather than trusting the install exit code alone.
+	expected_version=$(awk '/name: geerlingguy\.docker/ { found = 1 } found && /version:/ { print $2; exit }' requirements.yml)
+	[ -n "${expected_version}" ]
+	run ansible-galaxy role list geerlingguy.docker
+	if [[ "${output}" != *"- geerlingguy.docker, ${expected_version}"* ]]; then
+		echo "geerlingguy.docker ${expected_version} is not installed:" >&2
+		echo "${output}" >&2
+	fi
+	[[ "${output}" == *"- geerlingguy.docker, ${expected_version}"* ]]
 }
 
 @test "docker-test: can create test inventory" {
