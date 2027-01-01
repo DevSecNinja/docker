@@ -33,7 +33,9 @@ change them. It needs only `curl` and `jq`: no Azure CLI and no secrets.
      (SSH, and the Orca port on svlazorca)
    - an agent CLI (`copilot`, `claude`, `codex`, `opencode`, `gemini`, `aider`)
      running as `azure_idle_reporter_process_user`, matched on the executable
-     or the script node or python runs, so `tail -f .../copilot` does not count
+     (also `name.exe`), the script node or python runs, or a known npm package
+     entrypoint (Claude Code's `cli.js`, Copilot CLI's `npm-loader.js`), so
+     `tail -f .../copilot` does not count
    - an Orca agent in the working, blocked or waiting state, from one
      `orca-ide agent list --json` run as `azure_idle_reporter_orca_user` (a
      truncated or malformed listing, or an unknown state, counts as busy)

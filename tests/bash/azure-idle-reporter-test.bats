@@ -187,7 +187,10 @@ grep -nE -- "\${@: -1}" "${STUBS}/cmdlines" | cut -d: -f1 | grep .
 EOF
     local cmdline
     for cmdline in "tail -f /var/log/copilot" "less notes/claude" "vim codex" \
-        "grep -r gemini /home/orca" "/bin/bash /home/orca/.copilot/run.sh"; do
+        "grep -r gemini /home/orca" "/bin/bash /home/orca/.copilot/run.sh" \
+        "node /home/orca/project/cli.js" "node /home/orca/app/node_modules/other-tool/cli.js" \
+        "node /usr/lib/node_modules/@github/copilot-docs/npm-loader.js" \
+        "cat /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js"; do
         echo "${cmdline}" >"${STUBS}/cmdlines"
         run_reporter
         [[ "$output" == *"Decision: idle"* ]] || {
@@ -198,7 +201,11 @@ EOF
     for cmdline in "copilot --resume" \
         "/home/orca/.local/share/mise/installs/aqua-github-copilot-cli/1.0.125/copilot" \
         "node --no-warnings /usr/lib/node_modules/@openai/codex/bin/codex.js exec" \
-        "/usr/bin/python3 /home/orca/.local/bin/aider" "python3 -m aider"; do
+        "/usr/bin/python3 /home/orca/.local/bin/aider" "python3 -m aider" \
+        "/usr/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe --resume" \
+        "node /usr/local/lib/node_modules/@anthropic-ai/claude-code/cli.js" \
+        "node /usr/lib/node_modules/@github/copilot/npm-loader.js" \
+        "node /usr/lib/node_modules/@google/gemini-cli/bundle/gemini.js"; do
         echo "${cmdline}" >"${STUBS}/cmdlines"
         run_reporter
         [[ "$output" == *"Busy: processes: agent CLI running as orca"* ]] || {
@@ -351,11 +358,42 @@ EOF
     [ "$(date -u -d "${heartbeat}" +%s)" -le "$(date -u +%s)" ]
 }
 
-@test "idle reporter: sends the managed identity token only as a bearer header" {
+@test "idle reporter: reads the time only after the clock check" {
+    # date prints a stale time until timedatectl (the clock check) has run,
+    # as if NTP stepped the clock during the sync.
+    cat >"${STUBS}/timedatectl" <<EOF
+#!/usr/bin/env bash
+touch "${STUBS}/clock-checked"
+echo yes
+EOF
+    cat >"${STUBS}/date" <<EOF
+#!/usr/bin/env bash
+[ -e "${STUBS}/clock-checked" ] || { echo 2000-01-01T00:00:00Z; exit 0; }
+exec "$(command -v date)" "\$@"
+EOF
+    chmod +x "${STUBS}/timedatectl" "${STUBS}/date"
     run_reporter
+    [ "$status" -eq 0 ]
+    run requests
+    [[ "$output" != *"2000-01-01"* ]]
+}
+
+@test "idle reporter: sends the managed identity token only as a bearer header" {
+    # curl stub: record every argument, then run the real curl.
+    local real_curl
+    real_curl=$(command -v curl)
+    cat >"${STUBS}/curl" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$@" >>"${STUBS}/curl.args"
+exec "${real_curl}" "\$@"
+EOF
+    chmod +x "${STUBS}/curl"
+    run_reporter
+    [ "$status" -eq 0 ]
     run jq -r '.auth' "${STUB_STATE}/requests.log"
     [ "${lines[0]}" = "Bearer test-token" ]
-    run grep -E 'curl[^|]*Bearer' "${REPORTER}"
+    [ -s "${STUBS}/curl.args" ]
+    run grep -F test-token "${STUBS}/curl.args"
     [ "$status" -eq 1 ]
 }
 

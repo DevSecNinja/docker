@@ -94,12 +94,27 @@ check_ports() {
 
 check_processes() {
     [ -n "${PROCESS_USER}" ] || return
-    local names pattern pids rc=0
+    local names name pattern pids rc=0 entrypoints=()
     names=$(tr ' ' '|' <<<"${PROCESS_NAMES}")
-    # Only the executable ("copilot ...", "/path/to/claude ...") or the script
-    # an interpreter runs ("node --flag /path/to/codex ...") counts, so a
-    # leftover "tail -f .../copilot" does not keep the VM busy.
-    pattern="^([^ ]*/)?((node|nodejs|bun|deno|python[0-9.]*)( +-[^ ]+)* +([^ ]*/)?)?(${names})(\.[cm]?js)?( |$)"
+    # npm packages whose entrypoint script is not named after the CLI.
+    for name in ${PROCESS_NAMES}; do
+        case ${name} in
+        claude) entrypoints+=('node_modules/@anthropic-ai/claude-code/cli\.js') ;;
+        copilot) entrypoints+=('node_modules/@github/copilot/npm-loader\.js') ;;
+        *) ;;
+        esac
+    done
+    # Only the executable ("copilot ...", "/path/to/claude.exe ...") or the
+    # script an interpreter runs ("node --flag /path/to/codex.js ...", or a
+    # package entrypoint above) counts, so a leftover "tail -f .../copilot"
+    # does not keep the VM busy.
+    pattern="^([^ ]*/)?((node|nodejs|bun|deno|python[0-9.]*)( +-[^ ]+)* +([^ ]*/)?)?(${names})(\.[cm]?js|\.exe)?( |$)"
+    if [ "${#entrypoints[@]}" -gt 0 ]; then
+        pattern="${pattern}|^([^ ]*/)?(node|nodejs|bun|deno)( +-[^ ]+)* +([^ ]*/)?($(
+            IFS='|'
+            echo "${entrypoints[*]}"
+        ))( |$)"
+    fi
     pids=$(pgrep -u "${PROCESS_USER}" -f -- "${pattern}") || rc=$?
     case ${rc} in
     0) busy "processes: agent CLI running as ${PROCESS_USER} (pid ${pids//$'\n'/,})" ;;
@@ -219,9 +234,6 @@ main() {
         log "Idle: no sessions, connections, agents or load"
     fi
 
-    local now
-    now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-
     if ! clock_synchronised; then
         log "Clock not synchronised: not updating tags"
         return 1
@@ -235,6 +247,11 @@ main() {
         log "IMDS: no resource ID: not updating tags"
         return 1
     fi
+
+    # After the clock check: NTP may step the clock while it syncs, and a
+    # timestamp read before the check could be stored as IdleSince.
+    local now
+    now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
     if [ "${#busy_reasons[@]}" -gt 0 ]; then
         # Clear IdleSince on every busy run, before the heartbeat: the local
