@@ -221,14 +221,16 @@ the Orca server and rootless Docker.
 
 ## Open items and next steps
 
-1. **CI.** Ansible Galaxy has returned 503 since 26 December, which keeps the
-   Bats and container test jobs red on the stack (#247). Re-run CI once Galaxy
-   recovers.
+1. **CI.** Ansible Galaxy returned 503 from 26 December until 1 January,
+   which kept the Bats and container test jobs red. After it recovered, CI
+   passes on the whole stack, including the x64 and arm64 container tests of
+   the `orca_server` role. The only red check left is Trivy DS-0002 on #251
+   (D213).
 2. **D213.** The owner's decision on the DS-0002 exception for the test
    Containerfile in #251. It also needs central `--ignorefile` support in the
    shared lint.
-3. **Merge.** Merge the stack in order, #245, #250, #251, #254, once CI is green
-   and D213 is settled.
+3. **Merge.** Merge the stack in order, #245, #250, #251, #254, once D213 is
+   settled.
 4. **Idle auto-stop.** The owner's pre-merge test of #254 on the VM, then
    `AutoStopIdleMinutes=60` once the tags appear.
 5. **PAT rotation.** Renew the token in 1Password and on the VM before its
