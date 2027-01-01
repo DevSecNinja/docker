@@ -1,0 +1,19 @@
+---
+# Reviewed, expiring Trivy exceptions. The shared Lint workflow passes this
+# file to trivy fs with --ignorefile (DevSecNinja/.github#848). Scope each
+# entry to one finding ID and its exact paths, and give it an expired_at and
+# a statement (rationale, impact, likelihood, approver). When an entry expires,
+# Trivy reports the finding again: re-check it, then renew the entry or drop
+# it.
+misconfigurations:
+  - id: DS-0002
+    paths:
+      - tests/orca-server/Containerfile
+    expired_at: 2027-03-31
+    statement: >-
+      D213, approved by DevSecNinja on 2027-01-01 ("D213 yes"). The test image
+      runs as root because it boots systemd as PID 1 to converge the
+      orca_server role, which creates users and system units. It is built and
+      run only in CI and local role tests and is never deployed. Impact: root
+      inside a throwaway privileged test container. Likelihood: low; no
+      untrusted input reaches it.
