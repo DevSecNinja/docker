@@ -20,18 +20,18 @@ decided and built; the earlier research record (#264) was closed unmerged.
 
 ## Decisions
 
-| ID      | Decision                                                                                                                                   | Where                                                                    |
-| ------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
-| D184    | Run a Remote Orca Server on a dedicated Azure VM                                                                                           | This document                                                            |
-| Q190    | Agents work on DevSecNinja/home-assistant-trek only                                                                                        | [GitHub access](#github-access)                                          |
-| D186    | Native `orca-server` tarball, Renovate-pinned; dedicated `orca` user; rootless Docker; Orca bound to `127.0.0.1:6768` and reached over SSH | #251                                                                     |
-| D191(a) | Agent commits are unsigned; the owner squash-merges                                                                                        | [GitHub access](#github-access)                                          |
-| D194    | Idle auto-stop: the VM reports idleness through its own tags and an Azure Function deallocates it                                          | #254, DevSecNinja/az-vm-start-stop#187, DevSecNinja/az-vm-start-stop#190 |
-| D202    | The same key-only SSH hardening on svlazext, svlazdev and svldev                                                                           | #250                                                                     |
-| D213    | **Open.** Per-path, expiring `.trivyignore.yaml` entry for DS-0002 on the test Containerfile, plus central `--ignorefile` support          | #251                                                                     |
-| D321    | No journal shipping from svlazorca for now                                                                                                 | DevSecNinja/truenas-apps#1917                                            |
-| Q317    | svlazext stays deallocated so svlazorca can run                                                                                            | Azure                                                                    |
-| Relay   | Pair the phone through Orca Relay (owner: "Ok lets go with relay for now then.")                                                           | [Mobile access](#mobile-access)                                          |
+| ID      | Decision                                                                                                                                                                             | Where                                                                    |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| D184    | Run a Remote Orca Server on a dedicated Azure VM                                                                                                                                     | This document                                                            |
+| Q190    | Agents work on DevSecNinja/home-assistant-trek only                                                                                                                                  | [GitHub access](#github-access)                                          |
+| D186    | Native `orca-server` tarball, Renovate-pinned; dedicated `orca` user; rootless Docker; Orca bound to `127.0.0.1:6768` and reached over SSH                                           | #251                                                                     |
+| D191(a) | Agent commits are unsigned; the owner squash-merges                                                                                                                                  | [GitHub access](#github-access)                                          |
+| D194    | Idle auto-stop: the VM reports idleness through its own tags and an Azure Function deallocates it                                                                                    | #254, DevSecNinja/az-vm-start-stop#187, DevSecNinja/az-vm-start-stop#190 |
+| D202    | The same key-only SSH hardening on svlazext, svlazdev and svldev                                                                                                                     | #250                                                                     |
+| D213    | Approved 2027-01-01 ("D213 yes"): per-path `.trivyignore.yaml` entry for DS-0002 on the test Containerfile, expiring 2027-03-31; the shared lint passes the file with `--ignorefile` | #251, DevSecNinja/.github#848                                            |
+| D321    | No journal shipping from svlazorca for now                                                                                                                                           | DevSecNinja/truenas-apps#1917                                            |
+| Q317    | svlazext stays deallocated so svlazorca can run                                                                                                                                      | Azure                                                                    |
+| Relay   | Pair the phone through Orca Relay (owner: "Ok lets go with relay for now then.")                                                                                                     | [Mobile access](#mobile-access)                                          |
 
 ## Architecture
 
@@ -222,15 +222,16 @@ the Orca server and rootless Docker.
 ## Open items and next steps
 
 1. **CI.** Ansible Galaxy returned 503 from 26 December until 1 January,
-   which kept the Bats and container test jobs red. After it recovered, CI
-   passes on the whole stack, including the x64 and arm64 container tests of
-   the `orca_server` role. The only red check left is Trivy DS-0002 on #251
-   (D213).
-2. **D213.** The owner's decision on the DS-0002 exception for the test
-   Containerfile in #251. It also needs central `--ignorefile` support in the
-   shared lint.
-3. **Merge.** Merge the stack in order, #245, #250, #251, #254, once D213 is
-   settled.
+   which kept the Bats and container test jobs red. After it recovered, the
+   Bats and the x64 and arm64 container tests of the `orca_server` role pass
+   on the stack. Trivy DS-0002 on #251 stays red until the D213 exception
+   reaches the shared lint (next item).
+2. **D213 exception in the lint.** #251 carries the approved
+   `.trivyignore.yaml` entry. The shared lint passes that file to Trivy only
+   after DevSecNinja/.github#848 is merged and released and this repository's
+   pin of the shared lint workflow is bumped and reaches the stack.
+3. **Merge.** Merge the stack in order, #245, #250, #251, #254, once the
+   Trivy check on #251 is green and the real-VM test of #254 has passed.
 4. **Idle auto-stop.** The owner's pre-merge test of #254 on the VM, then
    `AutoStopIdleMinutes=60` once the tags appear.
 5. **PAT rotation.** Renew the token in 1Password and on the VM before its
