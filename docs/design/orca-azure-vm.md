@@ -117,8 +117,10 @@ The `orca_server` role (#251):
 - **Desktop access.** Over SSH only: the `svlazorca-orca-tunnel` host forwards
   the port, and `ssh svlazorca-orca orca-ide pair --address 127.0.0.1` pairs
   the desktop app.
-- **Agent permissions.** Agents start in Orca's Manual permission mode, not
-  yolo.
+- **Agent permissions.** The role does not set a permission mode, and Orca
+  1.4.309 starts new agents with full access by default. The owner selects
+  Orca's Manual permission mode, not yolo, and checks it before starting
+  agents (an owner step in the role README).
 - **Model picker.** Orca does not expose Copilot's Fusion routing profiles or
   context tier yet (stablyai/orca#61000, stablyai/orca#70848).
 
@@ -139,7 +141,10 @@ The `orca_server` role (#251):
 
 ## Mobile access
 
-The iPhone is paired through Orca Relay, without the desktop app:
+The iPhone is paired through Orca Relay, without the desktop app. The
+`orca-ide` commands below run on the VM as `orca` (`ssh svlazorca-orca`): Orca
+finds the running server through the calling user's home directory, so they
+fail from the admin account.
 
 - `orca-ide auth login` signs the server in to the owner's Orca account, then
   `orca-ide pair --mobile --relay` prints a QR code and an `orca://pair` link.
@@ -203,7 +208,8 @@ the Orca server and rootless Docker.
   on loopback and refuses public binds.
 - **Admin and agent separation.** The agents run as `orca` without sudo and
   without the `docker` group. Rootless Docker keeps containers inside that
-  account.
+  account. Orca's approval prompts are not enforced by the host: they depend
+  on the owner choosing Manual permission mode in Orca.
 - **What an agent can reach.** Everything `orca` can: the PAT (one
   repository), its own containers and the Relay credentials. It cannot reach
   the managed identity token (IMDS is root only) or the owner's other
