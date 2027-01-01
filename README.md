@@ -307,6 +307,12 @@ The GitHub Actions workflow (`ansible-test.yml`) runs on every push and PR:
 3. **Test svlazext**: Tests server provisioning
 4. **Test Ansible Pull**: Validates the pull script
 
+## Design Documents
+
+- [Orca agent server on Azure (svlazorca)](docs/design/orca-azure-vm.md):
+  purpose, decisions, VM, host configuration, access and open items for the
+  Orca agent VM.
+
 ## Requirements
 
 - **Ansible**: 2.20 or higher
