@@ -26,6 +26,9 @@ For new servers, see the [Installation Guide](INSTALL.md).
 
 For Ansible documentation and structure, see [ansible/README.md](ansible/README.md).
 
+For the proposed, unimplemented Orca development VM, see the
+[Azure ARM64 design record](docs/design/orca-azure-vm.md).
+
 ## Repository Structure
 
 ```
