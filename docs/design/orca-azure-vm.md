@@ -8,11 +8,15 @@ from an earlier chat so that the chat can be archived. It concerns
 [Orca](https://orca.dev/) ([stablyai/orca](https://github.com/stablyai/orca)),
 not OrcaDB or the GNOME Orca screen reader.
 
-No Azure VM was created, no commands were run on a VM, no repository changes
-were made in the original research session, and no Docker, Orca or Copilot
-integration was tested. This documentation-only change does not deploy resources,
-add roles or change any existing server configuration. It is not a tested
-installation guide.
+During the original research session, no Azure VM was created, no commands were
+run on a VM, no repository changes were made, and no Docker, Orca or Copilot
+integration was tested. Later work reports that svlazorca exists and tracks its
+baseline in [#244](https://github.com/DevSecNinja/docker/issues/244), the Orca
+role in [#248](https://github.com/DevSecNinja/docker/issues/248), and idle
+reporting in [#253](https://github.com/DevSecNinja/docker/issues/253). Consult
+those items for subsequent decisions and current status; this record is not a
+live inventory or a tested installation guide. This documentation-only change
+does not deploy resources, add roles or change any existing server configuration.
 
 ## Context and requirements
 
@@ -151,7 +155,8 @@ broader credentials.
 ## Existing repository mechanisms
 
 These observations were checked against the worktree when this record was
-preserved; links point to the implementation, not a proposed configuration.
+preserved on this branch; links point to the implementation at that point, not
+necessarily the latest state of the repository or a proposed configuration.
 
 | Mechanism                    | Evidence and consequence                                                                                                                                                                                                                                                                                               |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
