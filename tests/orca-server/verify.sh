@@ -19,7 +19,7 @@ user_systemctl() {
 echo "--- account: no sudo, no docker group"
 groups=$(id -nG "${user}")
 [ "${groups}" = "${user}" ] || fail "unexpected groups: ${groups}"
-if sudo -l -U "${user}" | grep -q "may run"; then
+if grep -q "may run" <<<"$(sudo -l -U "${user}")"; then
     fail "${user} has sudo rights"
 fi
 
@@ -37,27 +37,27 @@ user_systemctl is-active --quiet orca-server.service || fail "orca-server is not
 echo "--- Orca listens on loopback only"
 listeners=$(ss -Hltn "sport = :6768")
 echo "${listeners}"
-echo "${listeners}" | grep -q "127.0.0.1:6768" || fail "nothing listens on 127.0.0.1:6768"
-if echo "${listeners}" | grep -vq "127.0.0.1:6768"; then
+grep -q "127.0.0.1:6768" <<<"${listeners}" || fail "nothing listens on 127.0.0.1:6768"
+if grep -vq "127.0.0.1:6768" <<<"${listeners}"; then
     fail "port 6768 listens beyond loopback"
 fi
 
 echo "--- the service runs the pinned release without remote updates"
 unit=$(grep "^ExecStart=" "/home/${user}/.config/systemd/user/orca-server.service")
-echo "${unit}" | grep -q -- "--bind 127.0.0.1" || fail "missing --bind 127.0.0.1"
-echo "${unit}" | grep -q -- "--refuse-public" || fail "missing --refuse-public"
-if echo "${unit}" | grep -q -- "--supervise"; then
+grep -q -- "--bind 127.0.0.1" <<<"${unit}" || fail "missing --bind 127.0.0.1"
+grep -q -- "--refuse-public" <<<"${unit}" || fail "missing --refuse-public"
+if grep -q -- "--supervise" <<<"${unit}"; then
     fail "the service must not use --supervise"
 fi
 [ "$(stat -c %U /opt/orca-server/bin/orca-ide)" = "root" ] || fail "the server files are not root-owned"
 
 echo "--- extra environment reaches the service unchanged"
-user_systemctl show orca-server.service --property=Environment | grep -qF 'ORCA_TEST_VALUE=two words 100%' ||
+grep -qF 'ORCA_TEST_VALUE=two words 100%' <<<"$(user_systemctl show orca-server.service --property=Environment)" ||
     fail "orca_server_extra_env was not passed through unchanged"
 
 echo "--- rootless Docker works for the account"
-as_user 'docker info --format "{{.SecurityOptions}}"' | grep -q "name=rootless" || fail "Docker is not rootless"
-as_user 'docker run --rm docker.io/library/hello-world' | grep -q "Hello from Docker" || fail "docker run failed"
+grep -q "name=rootless" <<<"$(as_user 'docker info --format "{{.SecurityOptions}}"')" || fail "Docker is not rootless"
+grep -q "Hello from Docker" <<<"$(as_user 'docker run --rm docker.io/library/hello-world')" || fail "docker run failed"
 as_user 'docker compose version'
 
 echo "--- agent tools"

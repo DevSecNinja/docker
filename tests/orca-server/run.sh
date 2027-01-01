@@ -66,7 +66,7 @@ echo "=== Idempotence run"
 output=$("${engine}" exec "${name}" bash /src/tests/orca-server/converge.sh)
 recap=$(echo "${output}" | grep -A1 "PLAY RECAP" | tail -n 1)
 echo "${recap}"
-if ! echo "${recap}" | grep -q "changed=0 "; then
+if ! grep -q "changed=0 " <<<"${recap}"; then
     echo "${output}" | grep -B4 "^changed:" >&2 || true
     echo "FAIL: the second run changed something" >&2
     exit 1
