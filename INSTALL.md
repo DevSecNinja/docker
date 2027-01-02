@@ -225,6 +225,96 @@ cloned there. The baseline in `ansible/inventory/host_vars/svlazorca.yml` covers
 **Note:** Weekly maintenance reboots the VM on Saturday at 08:00
 (`maintenance_weekly_reboot_enabled`).
 
+#### Orca server on svlazorca
+
+The `orca_server` role installs a [Remote Orca Server](https://orca.dev/docs/remote-servers)
+for the dedicated `orca` account, with rootless Docker. The server listens on
+`127.0.0.1:6768` only; you reach it through an SSH tunnel as `orca`. See
+[the role README](ansible/roles/orca_server/README.md) for the design.
+
+1. Create a fine-grained personal access token on your own GitHub account
+   (**Settings → Developer settings → Personal access tokens → Fine-grained
+   tokens → Generate new token**):
+
+   - **Expiration:** 90 days
+   - **Repository access:** Only select repositories →
+     `DevSecNinja/home-assistant-trek`
+   - **Repository permissions:** Contents read and write, Pull requests read
+     and write, Issues read and write, Actions read-only, Commit statuses
+     read-only, Metadata read-only
+   - **Account permissions:** Copilot Requests
+   - Optional: **Workflows** read and write, if agents should change files in
+     `.github/workflows`
+
+   Store the token in 1Password.
+
+2. Sign in to GitHub as `orca` from your own computer. `op read` pipes the
+   token from 1Password through SSH into `gh auth login --with-token`, so it is
+   never typed and never lands in shell history, this repository or Ansible.
+   Replace the 1Password reference with your item's:
+
+   ```bash
+   op read "op://<vault>/<item>/credential" | ssh orca@<public-ip> 'gh auth login --with-token && gh auth setup-git && gh auth status'
+   ssh orca@<public-ip> 'git config --global user.name "Orca agent (svlazorca)" && git config --global user.email "14926452+DevSecNinja@users.noreply.github.com"'
+   ```
+
+   GitHub Copilot CLI (`copilot`) uses the same `gh` sign-in.
+
+3. Pair the Orca desktop app. On your own computer, forward the port and leave
+   it running:
+
+   ```bash
+   ssh -N -L 6768:127.0.0.1:6768 orca@<public-ip>
+   ```
+
+   In a second terminal, create an access link:
+
+   ```bash
+   ssh orca@<public-ip> orca-ide pair --address 127.0.0.1
+   ```
+
+   In Orca, open **Settings → Remote Orca Servers → Add server**, paste the
+   link and click **Add server**. Treat the link like a password.
+
+4. Start agents in **Manual** permission mode, so they ask before they run
+   commands or change files.
+
+5. Optional: pair the Orca iOS (or Android) app without the desktop app,
+   through Orca Relay. The server keeps an outbound connection to Orca's
+   Relay service, stays bound to `127.0.0.1`, and the NSG and UFW stay as they
+   are. Relay needs the server signed in to your Orca account:
+
+   ```bash
+   ssh orca@<public-ip>
+   orca-ide auth login              # open the printed link in any browser (the phone works), sign in, check the code, approve
+   orca-ide auth status
+   orca-ide pair --mobile --relay   # prints a QR code and an orca://pair link
+   ```
+
+   In the app, tap **Pair** and scan the QR code, or paste the
+   `orca://pair?code=...` link if the QR code does not scan. Move the link to
+   the phone through 1Password, never through chat or email. Then run
+   `orca-ide pair devices`: only your phone should be listed. Replace a link
+   that may have leaked before it was used with
+   `orca-ide pair --mobile --relay --rotate`.
+
+   - The server must stay signed in for the phone to connect.
+   - Orca seals the sign-in with a key stored next to it, so anything that runs
+     as `orca`, including the agents, can read your Orca account session.
+   - A paired phone can read files, type into terminals and control agents on
+     svlazorca. Keep it locked.
+   - Revoke a phone with `orca-ide pair devices` and
+     `orca-ide pair revoke <id>` as `orca`. Revoking disconnects the phone at
+     once; Relay cleanup needs the VM online. `orca-ide auth logout` turns
+     Relay off completely.
+
+Check the server as `orca`:
+
+```bash
+systemctl --user status orca-server.service docker.service
+docker run --rm hello-world
+```
+
 ## Automated Runs with Cron
 
 To automatically check for configuration updates, set up a cron job:

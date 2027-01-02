@@ -1,0 +1,83 @@
+---
+# Install the pinned Orca server release into a root-owned directory
+- name: Check the installed Orca server version
+  ansible.builtin.slurp:
+    src: "{{ orca_server_install_dir }}/VERSION"
+  register: orca_server_installed_version
+  failed_when: false
+
+# VERSION lists the bundled components; its first line is "orca <version>".
+- name: Compare the installed and pinned Orca server versions
+  ansible.builtin.set_fact:
+    orca_server_update_needed: >-
+      {{ (orca_server_installed_version.content | default('') | b64decode).splitlines()[:1]
+      != ['orca ' ~ (orca_server_release.version | regex_replace('^v', ''))] }}
+
+- name: Report the pending Orca server update
+  ansible.builtin.debug:
+    msg: "Would install Orca server {{ orca_server_release.version }}"
+  changed_when: true
+  when:
+    - ansible_check_mode
+    - orca_server_update_needed | bool
+
+- name: Install the pinned Orca server release
+  when:
+    - not ansible_check_mode
+    - orca_server_update_needed | bool
+  block:
+    # A fresh root-only directory: get_url must not reuse a file that another
+    # account placed at a predictable path.
+    - name: Create a private download directory
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: orca-server.
+      register: orca_server_download_dir
+
+    - name: Download the Orca server and verify its pinned checksum
+      ansible.builtin.get_url:
+        url: "{{ orca_server_download_url }}"
+        dest: "{{ orca_server_download_dir.path }}/orca-server.tar.gz"
+        checksum: "sha256:{{ orca_server_release.sha256 }}"
+        mode: "0600"
+
+    - name: Remove the previous Orca server release
+      ansible.builtin.file:
+        path: "{{ orca_server_install_dir }}"
+        state: absent
+
+    - name: Create the Orca server install directory
+      ansible.builtin.file:
+        path: "{{ orca_server_install_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Unpack the Orca server
+      ansible.builtin.unarchive:
+        src: "{{ orca_server_download_dir.path }}/orca-server.tar.gz"
+        dest: "{{ orca_server_install_dir }}"
+        remote_src: true
+        extra_opts:
+          - --strip-components=1
+          - --no-same-owner
+      notify: Restart Orca server
+
+  always:
+    - name: Remove the private download directory
+      ansible.builtin.file:
+        path: "{{ orca_server_download_dir.path }}"
+        state: absent
+      when: orca_server_download_dir.path is defined
+
+- name: Read the Orca server version
+  ansible.builtin.command: "{{ orca_server_install_dir }}/bin/orca-ide --version"
+  register: orca_server_version_output
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode or orca_server_installed_version.content is defined
+
+- name: Display the Orca server version
+  ansible.builtin.debug:
+    msg: "Orca server {{ orca_server_version_output.stdout | default('not installed yet (check mode)') }}"

@@ -1,0 +1,138 @@
+---
+# Dedicated, unprivileged account for the Orca server and its agents
+- name: Install the host packages for the Orca server and rootless Docker
+  ansible.builtin.apt:
+    name: "{{ orca_server_system_packages }}"
+    state: present
+    lock_timeout: "{{ apt_lock_timeout | default(600) }}"
+
+# No sudo and no docker group: the account only gets its own rootless Docker.
+# The password field "*" disables password login without marking the account
+# as locked, so SSH public key login keeps working.
+- name: Create the dedicated Orca account
+  ansible.builtin.user:
+    name: "{{ orca_server_user }}"
+    comment: "{{ orca_server_user_comment }}"
+    shell: "{{ orca_server_user_shell }}"
+    password: "*"
+    create_home: true
+    state: present
+  register: orca_server_account
+
+- name: Remember the Orca account's UID and home directory
+  ansible.builtin.set_fact:
+    # In check mode on a new host the account does not exist yet; the tasks
+    # that run as the account are then skipped.
+    orca_server_account_exists: "{{ orca_server_account.uid is defined }}"
+    orca_server_uid: "{{ orca_server_account.uid | default('') }}"
+    orca_server_home: "{{ orca_server_account.home | default('/home/' ~ orca_server_user) }}"
+    orca_server_runtime_dir: "/run/user/{{ orca_server_account.uid | default('') }}"
+
+- name: Ensure the subordinate ID files exist
+  ansible.builtin.file:
+    path: "/etc/{{ item }}"
+    state: touch
+    owner: root
+    group: root
+    mode: "0644"
+    access_time: preserve
+    modification_time: preserve
+  loop:
+    - subuid
+    - subgid
+
+- name: Read the subordinate ID files
+  ansible.builtin.slurp:
+    src: "/etc/{{ item }}"
+  loop:
+    - subuid
+    - subgid
+  register: orca_server_subid_files
+
+# useradd normally allocates a range already. Only when it did not, append one
+# that starts after the highest range in use.
+- name: Ensure the Orca account has a subordinate UID and GID range
+  ansible.builtin.lineinfile:
+    path: "/etc/{{ item.item }}"
+    line: "{{ orca_server_user }}:{{ orca_server_subid_next }}:{{ orca_server_subid_count }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ orca_server_subid_files.results }}"
+  loop_control:
+    label: "/etc/{{ item.item }}"
+  vars:
+    orca_server_subid_lines: "{{ (item.content | b64decode).splitlines() }}"
+    orca_server_subid_next: >-
+      {%- set ns = namespace(end=100000) -%}
+      {%- for line in orca_server_subid_lines if line.split(':') | length == 3 -%}
+      {%- set fields = line.split(':') -%}
+      {%- if (fields[1] | int) + (fields[2] | int) > ns.end -%}
+      {%- set ns.end = (fields[1] | int) + (fields[2] | int) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ ns.end }}
+  when: orca_server_subid_lines | select('match', '^' ~ orca_server_user ~ ':') | list | length == 0
+
+# Lingering keeps the account's systemd user manager (rootless Docker and the
+# Orca server) running without an open login session and across reboots.
+- name: Enable lingering for the Orca account
+  ansible.builtin.command: loginctl enable-linger {{ orca_server_user }}
+  args:
+    creates: "/var/lib/systemd/linger/{{ orca_server_user }}"
+
+- name: Wait for the Orca account's user manager
+  ansible.builtin.wait_for:
+    path: "{{ orca_server_runtime_dir }}/bus"
+    timeout: 60
+  when: not ansible_check_mode
+
+- name: Resolve the GitHub account for the Orca account's SSH keys
+  ansible.builtin.set_fact:
+    orca_server_keys_owner: "{{ orca_server_github_keys_username }}"
+
+- name: Fetch the owner's public SSH keys from GitHub
+  ansible.builtin.uri:
+    url: "https://github.com/{{ orca_server_keys_owner }}.keys"
+    return_content: true
+  register: orca_server_github_keys
+  check_mode: false
+  when: orca_server_keys_owner | length > 0
+
+- name: Check that the GitHub account has public SSH keys
+  ansible.builtin.assert:
+    that:
+      - orca_server_github_keys.content | default('') | trim | length > 0
+    fail_msg: "GitHub user '{{ orca_server_keys_owner }}' has no public SSH keys."
+    quiet: true
+  when: orca_server_keys_owner | length > 0
+
+# Everything in the account's home is written as the account itself: it
+# controls those paths, so root must not follow its symlinks.
+- name: Install the owner's GitHub SSH keys for the Orca account
+  ansible.posix.authorized_key:
+    user: "{{ orca_server_user }}"
+    key: "{{ orca_server_github_keys.content }}"
+    exclusive: "{{ orca_server_github_keys_exclusive }}"
+    comment: "github:{{ orca_server_keys_owner }}"
+  become: true
+  become_user: "{{ orca_server_user }}"
+  when:
+    - orca_server_account_exists | bool
+    - orca_server_keys_owner | length > 0
+
+# At the top of ~/.bashrc, before Debian's "not interactive" early return, so
+# non-interactive SSH commands get the same tools and Docker endpoint.
+- name: Configure the Orca account's shell environment
+  ansible.builtin.blockinfile:
+    path: "{{ orca_server_home }}/.bashrc"
+    marker: "# {mark} ANSIBLE MANAGED BLOCK: orca_server"
+    insertbefore: BOF
+    create: true
+    mode: "0644"
+    block: |
+      export PATH="$HOME/.local/share/mise/shims:$HOME/.local/bin:{{ orca_server_install_dir }}/bin:$PATH"
+      export DOCKER_HOST="unix://{{ orca_server_runtime_dir }}/docker.sock"
+  become: true
+  become_user: "{{ orca_server_user }}"
+  when: orca_server_account_exists | bool

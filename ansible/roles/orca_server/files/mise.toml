@@ -1,0 +1,9 @@
+# Agent tools for the dedicated Orca account, installed with mise.
+# The orca_server role copies this file to ~/.config/mise/config.toml.
+# Renovate's mise manager keeps these pins current (14-day soak).
+
+[tools]
+# GitHub CLI
+"aqua:cli/cli" = "2.107.0"
+# GitHub Copilot CLI
+"aqua:github/copilot-cli" = "1.0.125"

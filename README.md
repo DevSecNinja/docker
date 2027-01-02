@@ -17,6 +17,7 @@ This repository contains Ansible configurations for automated server provisionin
 - 📦 **Chezmoi Integration**: Dotfiles management support
 - ⚙️ **Automated Updates**: Self-configuring ansible-pull with cron or systemd
 - 🔧 **Automated Maintenance**: Daily and weekly OS patch schedules
+- 🤖 **Orca Agent Server**: Remote Orca Server with rootless Docker; enable with `orca_server` in `server_features`
 - 🧪 **CI/CD Testing**: GitHub Actions with reusable test scripts
 - 📈 **Scalable Structure**: Easy to add new servers and modules
 
@@ -47,11 +48,13 @@ For Ansible documentation and structure, see [ansible/README.md](ansible/README.
 │   │   ├── chezmoi/          # Chezmoi dotfiles management
 │   │   ├── docker_compose_modules/  # Modular Docker Compose
 │   │   ├── github_ssh_keys/  # GitHub SSH keys management
-│   │   └── maintenance/      # Automated maintenance
+│   │   ├── maintenance/      # Automated maintenance
+│   │   └── orca_server/      # Remote Orca Server with rootless Docker
 │   └── scripts/               # Helper scripts
 │       ├── ansible-pull.sh   # Ansible-pull wrapper
 │       └── tests/            # Test scripts (deprecated)
 ├── tests/
+│   ├── orca-server/           # Container test for the orca_server role
 │   └── bash/                  # Bats test suite
 │       ├── run-tests.sh      # Test runner
 │       ├── lint-test.bats    # Linting tests
@@ -103,6 +106,8 @@ Azure VM (Debian 13 arm64) for AI coding agents, isolated from the other servers
 - ✅ UFW Firewall (SSH only)
 - ✅ Automated ansible-pull updates
 - ✅ Automated maintenance (daily and weekly patches)
+- ✅ Remote Orca Server on loopback for the `orca` account, reached over SSH
+- ✅ Rootless Docker for the `orca` account (no rootful Docker daemon)
 
 See [INSTALL.md](INSTALL.md#svlazorca-configuration) for the setup.
 

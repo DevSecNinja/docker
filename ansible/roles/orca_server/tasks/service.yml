@@ -1,0 +1,49 @@
+---
+# Orca server as a systemd user service of the Orca account
+# Written as the account itself: it controls these paths.
+- name: Create the Orca account's systemd user unit directory
+  ansible.builtin.file:
+    path: "{{ orca_server_home }}/{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - .config
+    - .config/systemd
+    - .config/systemd/user
+  become: true
+  become_user: "{{ orca_server_user }}"
+  when: orca_server_account_exists | bool
+
+- name: Install the Orca server user unit
+  ansible.builtin.template:
+    src: orca-server.service.j2
+    dest: "{{ orca_server_home }}/.config/systemd/user/{{ orca_server_service_name }}.service"
+    mode: "0644"
+  become: true
+  become_user: "{{ orca_server_user }}"
+  when: orca_server_account_exists | bool
+  notify: Restart Orca server
+
+- name: Enable and start the Orca server
+  ansible.builtin.systemd_service:
+    name: "{{ orca_server_service_name }}.service"
+    scope: user
+    daemon_reload: true
+    enabled: true
+    state: started
+  become: true
+  become_user: "{{ orca_server_user }}"
+  environment:
+    XDG_RUNTIME_DIR: "{{ orca_server_runtime_dir }}"
+    DBUS_SESSION_BUS_ADDRESS: "unix:path={{ orca_server_runtime_dir }}/bus"
+  when: orca_server_account_exists | bool
+
+- name: Apply a pending Orca server restart
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for the Orca server to listen on its loopback port
+  ansible.builtin.wait_for:
+    host: "{{ orca_server_bind }}"
+    port: "{{ orca_server_port }}"
+    timeout: 120
+  when: not ansible_check_mode

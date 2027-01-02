@@ -275,6 +275,78 @@ setup() {
 }
 
 # ============================================================
+# orca_server role tests
+# ============================================================
+
+@test "orca_server role: directory structure exists and is included in main playbook" {
+    for dir in tasks defaults meta handlers templates files; do
+        [ -d "${ANSIBLE_DIR}/roles/orca_server/${dir}" ]
+    done
+    [ -f "${ANSIBLE_DIR}/roles/orca_server/README.md" ]
+    run grep -A1 "role: orca_server" "${ANSIBLE_DIR}/playbooks/main.yml"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"'orca_server' in server_features"* ]]
+}
+
+@test "orca_server role: task files pass yamllint and use FQCN modules" {
+    for file in "${ANSIBLE_DIR}"/roles/orca_server/{tasks,handlers,defaults,meta}/*.yml; do
+        run yamllint -c "${REPO_ROOT}/.yamllint" "$file"
+        [ "$status" -eq 0 ]
+        # A bare module name is a key with no value on its line (its arguments
+        # follow), unlike module parameters such as "user: orca".
+        run grep -E "^\s*-?\s*(apt|command|copy|file|template|user|systemd|systemd_service|get_url|unarchive|slurp|lineinfile|blockinfile|wait_for|assert|debug|set_fact|include_role|import_tasks|deb822_repository|modprobe|tempfile|uri|authorized_key):\s*$" "$file"
+        [ "$status" -eq 1 ]
+    done
+}
+
+@test "orca_server role: release is pinned per architecture with a SHA-256" {
+    local defaults="${ANSIBLE_DIR}/roles/orca_server/defaults/main.yml"
+    run grep -cE '^\s+# renovate: datasource=github-release-attachments depName=stablyai/orca$' "$defaults"
+    [ "$output" = "2" ]
+    run grep -cE '^\s+version: "v[0-9]+\.[0-9]+\.[0-9]+"$' "$defaults"
+    [ "$output" = "2" ]
+    run grep -cE '^\s+sha256: "[a-f0-9]{64}"$' "$defaults"
+    [ "$output" = "2" ]
+    # Both architectures pin the same release
+    run bash -c "grep -E '^\s+version: ' '$defaults' | sort -u | wc -l"
+    [ "$output" = "1" ]
+}
+
+@test "orca_server role: Renovate tracks the release, soaks it and never automerges" {
+    local config="${REPO_ROOT}/renovate.json5"
+    run grep -F 'ansible/roles/orca_server/defaults/main\\.yml$' "$config"
+    [ "$status" -eq 0 ]
+    run grep -F 'datasourceTemplate: "github-release-attachments"' "$config"
+    [ "$status" -eq 0 ]
+    run grep -A8 'matchPackageNames: \["stablyai/orca"\]' "$config"
+    [[ "$output" == *'minimumReleaseAge: "14 days"'* ]]
+    [[ "$output" == *"automerge: false"* ]]
+}
+
+@test "orca_server role: server binds to loopback without remote self-update" {
+    local unit="${ANSIBLE_DIR}/roles/orca_server/templates/orca-server.service.j2"
+    run grep "^ExecStart=" "$unit"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"--bind {{ orca_server_bind }}"* ]]
+    [[ "$output" == *"--refuse-public"* ]]
+    [[ "$output" == *"--no-pairing"* ]]
+    [[ "$output" != *"--supervise"* ]]
+    run grep '^orca_server_bind: "127.0.0.1"' "${ANSIBLE_DIR}/roles/orca_server/defaults/main.yml"
+    [ "$status" -eq 0 ]
+}
+
+@test "orca_server role: account gets no sudo or docker group and rootful Docker is masked" {
+    local tasks_dir="${ANSIBLE_DIR}/roles/orca_server/tasks"
+    run grep -rE "groups:|sudoers" "$tasks_dir"
+    [ "$status" -eq 1 ]
+    run grep -A6 "Stop and mask the rootful Docker units" "${tasks_dir}/docker_rootless.yml"
+    [[ "$output" == *"masked: true"* ]]
+    run grep -A3 "^orca_server_rootful_docker_units:" "${ANSIBLE_DIR}/roles/orca_server/defaults/main.yml"
+    [[ "$output" == *"docker.service"* ]]
+    [[ "$output" == *"docker.socket"* ]]
+}
+
+# ============================================================
 # Inventory structure tests
 # ============================================================
 

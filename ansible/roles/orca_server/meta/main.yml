@@ -1,0 +1,14 @@
+---
+# Orca server role
+dependencies: []
+
+galaxy_info:
+  author: DevSecNinja
+  description: Install a Remote Orca Server with rootless Docker for a dedicated account
+  company: DevSecNinja
+  license: MIT
+  min_ansible_version: "2.20"
+  platforms:
+    - name: Debian
+      versions:
+        - trixie
