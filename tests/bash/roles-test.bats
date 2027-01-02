@@ -298,7 +298,7 @@ setup() {
     fi
 
     # Define server type groups
-    local server_type_groups="application_servers development_servers infrastructure_servers"
+    local server_type_groups="application_servers development_servers infrastructure_servers agent_servers"
 
     # Get all hosts from the inventory
     cd "$REPO_ROOT"
@@ -370,6 +370,40 @@ else:
 
 @test "inventory: svldev has server_environment set to development" {
     run grep "server_environment: development" "${ANSIBLE_DIR}/inventory/host_vars/svldev.yml"
+    [ "$status" -eq 0 ]
+}
+
+@test "inventory: svlazorca is an isolated agent server" {
+    if ! command -v ansible-inventory >/dev/null 2>&1; then
+        pip install ansible >/dev/null 2>&1
+    fi
+    # svlazorca is a direct member of agent_servers and of no other server type group
+    cd "$REPO_ROOT"
+    run bash -c "ansible-inventory -i '${ANSIBLE_DIR}/inventory/hosts.yml' --list 2>/dev/null \
+        | python3 -c 'import json, sys; d = json.load(sys.stdin); print(\" \".join(sorted(g for g in (\"agent_servers\", \"application_servers\", \"development_servers\", \"infrastructure_servers\") if \"svlazorca\" in d.get(g, {}).get(\"hosts\", []))))'"
+    [ "$status" -eq 0 ]
+    [ "$output" = "agent_servers" ]
+
+    local host_vars="${ANSIBLE_DIR}/inventory/host_vars/svlazorca.yml"
+    # No other repositories, no rootful Docker
+    run grep -E "^\s+- (git_repos|docker|devcontainer_prebuild)$" "$host_vars"
+    [ "$status" -eq 1 ]
+    # Internet-facing: key-only SSH and nothing but SSH through UFW
+    run grep "^sshd_hardening_enabled: true" "$host_vars"
+    [ "$status" -eq 0 ]
+    run grep "^ufw_allowed_ports: \[\]" "$host_vars"
+    [ "$status" -eq 0 ]
+}
+
+@test "system_setup role: SSH hardening is opt-in and key-only" {
+    run grep "^sshd_hardening_enabled: false" "${ANSIBLE_DIR}/roles/system_setup/defaults/main.yml"
+    [ "$status" -eq 0 ]
+    local template="${ANSIBLE_DIR}/roles/system_setup/templates/sshd-hardening.conf.j2"
+    run grep -x "PasswordAuthentication no" "$template"
+    [ "$status" -eq 0 ]
+    run grep -x "KbdInteractiveAuthentication no" "$template"
+    [ "$status" -eq 0 ]
+    run grep -x "PermitRootLogin no" "$template"
     [ "$status" -eq 0 ]
 }
 

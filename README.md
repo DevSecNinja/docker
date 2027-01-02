@@ -94,6 +94,18 @@ Development/management server configured with:
 
 **Compose Modules**: None (development server)
 
+### svlazorca (Debian)
+
+Azure VM (Debian 13 arm64) for AI coding agents, isolated from the other servers:
+
+- ✅ Automated system setup (ansible user, sudo, SSH)
+- ✅ Key-only SSH without root login
+- ✅ UFW Firewall (SSH only)
+- ✅ Automated ansible-pull updates
+- ✅ Automated maintenance (daily and weekly patches)
+
+See [INSTALL.md](INSTALL.md#svlazorca-configuration) for the setup.
+
 ## Task Runner
 
 This repository uses [Task](https://taskfile.dev) as a modern task runner / build tool. Task provides a simple way to run common development, testing, and deployment workflows.
