@@ -29,6 +29,16 @@ maintenance_user_tools_enabled: false
 # Docker and accepts only the GitHub keys of github_ssh_keys_username.
 orca_server_github_keys_exclusive: true
 
+# Azure idle reporter: tags the VM (IdleHeartbeat, IdleSince) so the
+# az-vm-start-stop function can deallocate it once it has been idle for the
+# AutoStopIdleMinutes tag the owner sets in Azure. SSH, the Orca port, agent
+# CLIs and Orca agents running as orca all count as activity.
+azure_idle_reporter_busy_ports:
+  - 22
+  - 6768
+azure_idle_reporter_process_user: orca
+azure_idle_reporter_orca_user: orca
+
 # Server features to enable
 server_features:
   - system_setup
@@ -37,3 +47,4 @@ server_features:
   - ansible_pull_setup
   - maintenance
   - orca_server
+  - azure_idle_reporter

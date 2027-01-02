@@ -1,0 +1,18 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Report Azure VM idleness through VM tags
+Documentation=file://{{ azure_idle_reporter_config }}
+Wants=network-online.target time-sync.target
+After=network-online.target time-sync.target
+
+[Service]
+Type=oneshot
+ExecStart={{ azure_idle_reporter_script }}
+Environment=AZURE_IDLE_REPORTER_CONFIG={{ azure_idle_reporter_config }}
+# Kept until the next boot: the idle state, and a marker that IdleSince was
+# cleared after this boot.
+RuntimeDirectory=azure-idle-reporter
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+ProtectSystem=full
+PrivateTmp=true

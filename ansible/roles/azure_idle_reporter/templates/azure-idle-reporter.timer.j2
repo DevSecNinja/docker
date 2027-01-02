@@ -1,0 +1,12 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Report Azure VM idleness every {{ azure_idle_reporter_interval }}
+
+[Timer]
+# Soon after boot, to clear IdleSince from before the reboot quickly.
+OnBootSec=15s
+OnUnitActiveSec={{ azure_idle_reporter_interval }}
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

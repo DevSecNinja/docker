@@ -1,0 +1,56 @@
+---
+# Default variables for azure_idle_reporter role
+#
+# Reports whether this Azure VM is idle through the tags IdleHeartbeat and
+# IdleSince, so an external function (DevSecNinja/az-vm-start-stop) can
+# deallocate it once it has been idle for the VM's AutoStopIdleMinutes tag.
+# The owner sets AutoStopIdleMinutes in Azure; this role never writes it.
+
+# How often the reporter runs (systemd time span).
+azure_idle_reporter_interval: "5min"
+
+# --- Busy checks: the VM is idle only when none of them finds activity ---
+# Any logged-in session (loginctl).
+azure_idle_reporter_check_sessions: true
+# Established TCP connections on these local ports.
+azure_idle_reporter_busy_ports:
+  - 22
+# Agent CLIs running as this user (empty: skip the check).
+azure_idle_reporter_process_user: ""
+azure_idle_reporter_process_names:
+  - copilot
+  - claude
+  - codex
+  - opencode
+  - gemini
+  - aider
+# Orca agents in the working, blocked or waiting state, from `orca-ide agent
+# list` run as this user (empty: skip the check).
+azure_idle_reporter_orca_user: ""
+azure_idle_reporter_orca_cli: "/opt/orca-server/bin/orca-ide"
+# 15-minute load average must be below this.
+azure_idle_reporter_load_threshold: 0.5
+
+# Write tags only while the clock is synchronised. The function rejects
+# timestamps more than 2 minutes in the future.
+azure_idle_reporter_require_time_sync: true
+
+# Tag names: part of the contract with az-vm-start-stop, do not change.
+azure_idle_reporter_heartbeat_tag: "IdleHeartbeat"
+azure_idle_reporter_idle_since_tag: "IdleSince"
+
+# Allow only root to reach IMDS (169.254.169.254), so other accounts cannot
+# get the VM's managed identity token. Needs UFW (adds an owner-match rule to
+# /etc/ufw/before.rules).
+azure_idle_reporter_imds_root_only: true
+
+# Installed paths
+azure_idle_reporter_script: "/usr/local/libexec/azure-idle-reporter"
+azure_idle_reporter_config: "/etc/azure-idle-reporter.conf"
+
+azure_idle_reporter_packages:
+  - curl
+  - iproute2
+  - jq
+  - procps
+  - util-linux

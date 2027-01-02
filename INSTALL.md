@@ -315,6 +315,37 @@ systemctl --user status orca-server.service docker.service
 docker run --rm hello-world
 ```
 
+#### Idle auto-stop for svlazorca
+
+The `azure_idle_reporter` role tags svlazorca with `IdleHeartbeat` and
+`IdleSince` every 5 minutes, so the az-vm-start-stop function can deallocate
+the VM once it has been idle for `AutoStopIdleMinutes`. SSH sessions or
+connections, the Orca port, agent CLIs and Orca agents running as `orca`, and
+a 15-minute load of 0.5 or more all count as activity. See
+[the role README](ansible/roles/azure_idle_reporter/README.md) for the details.
+
+Run this once where the Azure CLI is signed in. The managed identity is
+already on; the first command is a no-op then.
+
+```bash
+rg=<resource-group>
+az vm identity assign --resource-group "$rg" --name svlazorca
+vm_id=$(az vm show --resource-group "$rg" --name svlazorca --query id --output tsv)
+principal_id=$(az vm show --resource-group "$rg" --name svlazorca --query identity.principalId --output tsv)
+az role assignment create --assignee-object-id "$principal_id" --assignee-principal-type ServicePrincipal \
+    --role "Tag Contributor" --scope "$vm_id"
+az tag update --resource-id "$vm_id" --operation Merge --tags AutoStopIdleMinutes=60
+```
+
+Check it on the VM:
+
+```bash
+journalctl -u azure-idle-reporter.service -n 20
+```
+
+Start the VM again from the Azure portal or the Azure app when you need it.
+Azure's own auto-shutdown schedule stays off; it is optional.
+
 ## Automated Runs with Cron
 
 To automatically check for configuration updates, set up a cron job:

@@ -1,0 +1,175 @@
+---
+# Tasks for azure_idle_reporter role
+- name: Check that this host can run the idle reporter
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['distribution'] == "Debian"
+    fail_msg: "azure_idle_reporter supports Debian only."
+    quiet: true
+
+- name: Install the idle reporter's dependencies
+  ansible.builtin.apt:
+    name: "{{ azure_idle_reporter_packages }}"
+    state: present
+    lock_timeout: "{{ apt_lock_timeout | default(600) }}"
+
+# The tag timestamps must be correct: the function rejects ones more than two
+# minutes in the future. Keep chrony when the image ships it, otherwise use
+# systemd-timesyncd.
+- name: Gather the installed packages
+  ansible.builtin.package_facts:
+    manager: apt
+
+- name: Keep chrony running
+  ansible.builtin.systemd_service:
+    name: chrony.service
+    enabled: true
+    state: started
+  when: "'chrony' in ansible_facts.packages"
+
+- name: Install systemd-timesyncd when chrony is absent
+  ansible.builtin.apt:
+    name: systemd-timesyncd
+    state: present
+    lock_timeout: "{{ apt_lock_timeout | default(600) }}"
+  when: "'chrony' not in ansible_facts.packages"
+
+- name: Keep systemd-timesyncd running when chrony is absent
+  ansible.builtin.systemd_service:
+    name: systemd-timesyncd.service
+    enabled: true
+    state: started
+  when: "'chrony' not in ansible_facts.packages"
+
+- name: Create the idle reporter script directory
+  ansible.builtin.file:
+    path: "{{ azure_idle_reporter_script | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the idle reporter script
+  ansible.builtin.copy:
+    src: azure-idle-reporter.sh
+    dest: "{{ azure_idle_reporter_script }}"
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Configure the idle reporter
+  ansible.builtin.template:
+    src: azure-idle-reporter.conf.j2
+    dest: "{{ azure_idle_reporter_config }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install the idle reporter's systemd units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - azure-idle-reporter.service
+    - azure-idle-reporter.timer
+    - azure-idle-reporter-shutdown.service
+  notify: Reload systemd for the idle reporter
+
+- name: Apply a pending systemd reload
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start the idle reporter timer and its shutdown hook
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop:
+    - azure-idle-reporter.timer
+    - azure-idle-reporter-shutdown.service
+
+# Any local account can ask IMDS for the managed identity's token. Only the
+# reporter (root) needs it, so other accounts, such as the agents' orca
+# account and its rootless containers, are refused.
+- name: Check for UFW's before rules
+  ansible.builtin.stat:
+    path: /etc/ufw/before.rules
+  register: azure_idle_reporter_ufw_rules
+
+- name: Read UFW's before rules
+  ansible.builtin.slurp:
+    src: /etc/ufw/before.rules
+  register: azure_idle_reporter_before_rules
+  when:
+    - azure_idle_reporter_imds_root_only | bool
+    - azure_idle_reporter_ufw_rules.stat.exists
+
+# Before UFW's RELATED,ESTABLISHED accept, so the rule also cuts IMDS
+# connections another account opened before it was loaded.
+- name: Remove the IMDS rule from its earlier place after the established accept
+  ansible.builtin.blockinfile:
+    path: /etc/ufw/before.rules
+    marker: "# {mark} ANSIBLE MANAGED BLOCK: azure_idle_reporter"
+    state: absent
+  when: azure_idle_reporter_ufw_rules.stat.exists
+  notify: Reload UFW for the IMDS rule
+
+- name: Allow only root to reach IMDS
+  ansible.builtin.blockinfile:
+    path: /etc/ufw/before.rules
+    marker: "# {mark} ANSIBLE MANAGED BLOCK: azure_idle_reporter IMDS"
+    insertbefore: >-
+      {{ azure_idle_reporter_established_rule
+      if (azure_idle_reporter_before_rules.content | b64decode) is search(azure_idle_reporter_established_rule, multiline=True)
+      else '^COMMIT' }}
+    block: |
+      -A ufw-before-output -d 169.254.169.254/32 -m owner ! --uid-owner 0 -j REJECT
+  vars:
+    azure_idle_reporter_established_rule: '^-A ufw-before-output -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT'
+  when:
+    - azure_idle_reporter_imds_root_only | bool
+    - azure_idle_reporter_ufw_rules.stat.exists
+  notify: Reload UFW for the IMDS rule
+
+- name: Remove the IMDS rule when it is disabled
+  ansible.builtin.blockinfile:
+    path: /etc/ufw/before.rules
+    marker: "# {mark} ANSIBLE MANAGED BLOCK: azure_idle_reporter IMDS"
+    state: absent
+  when:
+    - not (azure_idle_reporter_imds_root_only | bool)
+    - azure_idle_reporter_ufw_rules.stat.exists
+  notify: Reload UFW for the IMDS rule
+
+- name: Warn when IMDS cannot be limited to root
+  ansible.builtin.debug:
+    msg: >-
+      azure_idle_reporter_imds_root_only is on, but UFW is not installed:
+      every local account can get the managed identity token from IMDS.
+  when:
+    - azure_idle_reporter_imds_root_only | bool
+    - not azure_idle_reporter_ufw_rules.stat.exists
+
+- name: Check whether UFW is active
+  ansible.builtin.command: ufw status
+  register: azure_idle_reporter_ufw_status
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when:
+    - azure_idle_reporter_imds_root_only | bool
+    - azure_idle_reporter_ufw_rules.stat.exists
+
+# The rule sits in before.rules but is only enforced while UFW is active.
+- name: Warn when UFW is inactive and does not enforce the IMDS rule
+  ansible.builtin.debug:
+    msg: >-
+      azure_idle_reporter_imds_root_only is on, but UFW is not active: the
+      IMDS rule is not enforced and every local account can get the managed
+      identity token from IMDS.
+  when:
+    - azure_idle_reporter_imds_root_only | bool
+    - azure_idle_reporter_ufw_rules.stat.exists
+    - "(azure_idle_reporter_ufw_status.stdout | default('')) is not search('^Status: active', multiline=True)"
